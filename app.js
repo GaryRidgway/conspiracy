@@ -1120,10 +1120,14 @@
     return found.length > 0;
   }
   function safeParse(s) { try { return JSON.parse(s); } catch { return {}; } }
+  // A malformed %-escape ("#node=%E0") makes decodeURIComponent throw; hashes
+  // and pasted links are user input, so a bad one must read as "no id", not
+  // abort boot or a half-rendered picker.
+  function safeDecode(s) { try { return decodeURIComponent(s); } catch { return null; } }
 
   function pickInitialBoardId(lib) {
     const m = location.hash.match(/[#&]board=([^&]+)/);
-    const fromHash = m ? decodeURIComponent(m[1]) : null;
+    const fromHash = m ? safeDecode(m[1]) : null;
     if (fromHash && lib.some((b) => b.id === fromHash)) return fromHash;
     const cur = localStorage.getItem(CURRENT_KEY);
     if (cur && lib.some((b) => b.id === cur)) return cur;
@@ -6113,7 +6117,7 @@
   // full deep link — should navigate on THIS board, not open a new tab.
   function deepLinkNodeId(str) {
     const m = String(str || '').match(/#node=([^\s&]+)/);
-    return m ? decodeURIComponent(m[1]) : null;
+    return m ? safeDecode(m[1]) : null;
   }
   function copyNodeLink(id, btn) {
     const flash = () => {
@@ -6144,8 +6148,8 @@
   function focusFromHash() {
     const m = location.hash.match(/^#node=(.+)$/);
     if (!m) return;
-    const id = decodeURIComponent(m[1]);
-    if (getNode(id)) { frameNode(id); selectNode(id); }
+    const id = safeDecode(m[1]);
+    if (id && getNode(id)) { frameNode(id); selectNode(id); }
   }
 
   // Step zoom / reset, centered on the visible area. Used by the zoom widget.
@@ -7207,12 +7211,20 @@
     if (!sel || !sel.rangeCount) return null;
     const r = sel.getRangeAt(0);
     if (!bodyEl.contains(r.startContainer)) return null;
-    const isLink = (n) => (n && n.nodeType === 1 && n.matches && n.matches('a.node-link')) ? n : null;
+    const LINK = 'a.node-link, a[href]';
+    const isLink = (n) => (n && n.nodeType === 1 && n.matches && n.matches(LINK)) ? n : null;
     // 1) caret inside a link: the usual case for a web link (its text is
-    //    editable), rare for a chip (contenteditable=false)
-    const startEl = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
-    const anc = startEl && startEl.closest && startEl.closest('a.node-link, a[href]');
-    if (anc && bodyEl.contains(anc)) return anc;
+    //    editable), rare for a chip (contenteditable=false). Both ends must sit
+    //    in the SAME link — a drag that starts on a link's text and runs on
+    //    past it is a request to link that wider text, not to edit the link.
+    const linkAround = (cont) => {
+      const el = cont.nodeType === 3 ? cont.parentElement : cont;
+      const a = el && el.closest && el.closest(LINK);
+      return a && bodyEl.contains(a) ? a : null;
+    };
+    const anc = linkAround(r.startContainer);
+    if (anc) return linkAround(r.endContainer) === anc ? anc : null;
+    if (!r.collapsed && linkAround(r.endContainer)) return null;
     // 2) element container: chip selected, or sitting at / just before the offset
     const fromEl = (cont, off) => cont && cont.nodeType === 1
       ? (isLink(cont.childNodes[off]) || isLink(cont.childNodes[off - 1])) : null;
@@ -7456,7 +7468,7 @@
     nodePicker.classList.remove('hidden');
     positionNodePicker();
     npFilter.value = prefill;
-    npFilter.placeholder = editingLink ? 'Change link target…' : 'Search this board, or paste a URL…';
+    npFilter.placeholder = editingLink ? 'Change link target…' : 'Search this board, or paste an ID or URL…';
     npFilter.focus();
     npFilter.select();
   }
@@ -7466,8 +7478,8 @@
     hydrateAll();          // search text lives in the DOM
     // accept a pasted "#node=ID" / full deep link, else plain text/id
     const raw = (filter || '').trim();
-    const hash = raw.match(/#node=([^\s&]+)/);
-    const f = (hash ? decodeURIComponent(hash[1]) : raw).toLowerCase();
+    const deepId = deepLinkNodeId(raw);
+    const f = (deepId || raw).toLowerCase();
 
     npList.innerHTML = '';
     // re-targeting an existing chip: offer the way OUT of having a link at
@@ -7506,7 +7518,6 @@
     // An explicit http(s):// is unambiguous and goes on top; a bare
     // "example.com" also matches things like "v1.2", so it yields to real
     // board hits and only wins Enter when nothing on the board matched.
-    const deepId = deepLinkNodeId(raw);
     if (looksLikeUrl(raw) && !(deepId && getNode(deepId))) {
       const url = normalizeUrl(raw);
       const item = document.createElement('button');
@@ -7626,8 +7637,12 @@
     if (editingLink && bodyEl.contains(editingLink)) {
       const auto = hasAutoLabel(editingLink);
       if (isWebLink(editingLink)) {
-        // a web link becomes a chip — a different element, not new attributes
-        editingLink.replaceWith(makeNodeLink(targetId, auto ? nodeTitle(targetId) : editingLink.textContent));
+        // a web link becomes a chip — a different element, not new attributes.
+        // A hand-written label moves over node-for-node so its bold/italic
+        // survives (sanitizeHtml keeps formatting inside a chip).
+        const chip = makeNodeLink(targetId, auto ? nodeTitle(targetId) : '');
+        if (!auto) chip.replaceChildren(...editingLink.childNodes);
+        editingLink.replaceWith(chip);
       } else {
         editingLink.dataset.node = targetId;
         editingLink.setAttribute('href', '#node=' + encodeURIComponent(targetId));
@@ -9147,7 +9162,7 @@
   }
   function onBoardHashChange() {
     const m = location.hash.match(/[#&]board=([^&]+)/);
-    const id = m ? decodeURIComponent(m[1]) : null;
+    const id = m ? safeDecode(m[1]) : null;
     if (id && id !== currentBoardId && loadLibrary().some((b) => b.id === id)) openBoard(id);
   }
 

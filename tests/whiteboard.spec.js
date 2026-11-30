@@ -357,6 +357,78 @@ test('the link button edits a web link: re-target, turn into a node link, or rem
   await expect(body).toHaveText('read this');
 });
 
+// Put the selection on `.card-body` of `card` via fn(body, sel-setter) in the page.
+const selectIn = (body, fn) => body.evaluate((b, src) => {
+  b.focus();
+  const set = (sc, so, ec, eo) => {
+    const r = document.createRange();
+    r.setStart(sc, so); r.setEnd(ec, eo);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  };
+  new Function('b', 'set', src)(b, set);
+}, fn);
+
+test('the link button finds a web link beside the caret, but not one a selection runs past', { tag: '@nav' }, async ({ page }) => {
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await body.evaluate((b) => { b.innerHTML = 'see <a href="https://a.example">alpha</a> beta'; });
+  const remove = page.locator('#node-picker .np-remove');
+
+  // caret right after the link (element container): edits it
+  await selectIn(body, 'set(b, 2, b, 2)');
+  await page.click('#tt-link');
+  await expect(remove).toHaveCount(1);
+  await expect(page.locator('#np-filter')).toHaveValue('https://a.example');
+  await page.keyboard.press('Escape');
+
+  // the whole link selected from its parent: edits it
+  await selectIn(body, 'set(b, 1, b, 2)');
+  await page.click('#tt-link');
+  await expect(remove).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // a drag from inside the link on past it: links the wider text instead
+  await selectIn(body, 'const a = b.querySelector("a"); set(a.firstChild, 2, b.lastChild, 5)');
+  await page.click('#tt-link');
+  await expect(remove).toHaveCount(0);
+  await expect(page.locator('#np-filter')).toHaveValue('');
+  await page.fill('#np-filter', 'https://b.example');
+  await page.keyboard.press('Enter');
+  await expect(body.locator('a[href="https://b.example"]')).toHaveText('pha beta');
+  await expect(body.locator('a[href="https://a.example"]')).toHaveText('al');
+});
+
+test('turning a hand-labelled web link into a node link keeps its formatting', { tag: '@nav' }, async ({ page }) => {
+  const target = await makeCardAt(page, 700, 300, { title: 'Tgt' });
+  const targetId = await target.getAttribute('data-id');
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await body.evaluate((b) => { b.innerHTML = 'x <a href="https://x.example"><b>Important</b> doc</a>'; });
+  await putCaretIn(body.locator('a[href] b'));
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'Tgt');
+  await page.click(`#node-picker .np-item[data-id="${targetId}"]`);
+  const chip = body.locator('a.node-link');
+  await expect(chip).toHaveAttribute('data-node', targetId);
+  await expect(chip).toHaveText('Important doc');
+  await expect(chip.locator('b')).toHaveText('Important');
+  await expectSaved(page, '<b>Important</b> doc</a>');
+});
+
+test('the link picker hints at IDs and survives a malformed #node= escape', { tag: '@nav' }, async ({ page }) => {
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  await card.locator('.card-body').click();
+  await page.click('#tt-link');
+  await expect(page.locator('#np-filter')).toHaveAttribute('placeholder', /paste an ID or URL/);
+  // a bad %-escape used to throw mid-render (the error guard fails the test)
+  await page.fill('#np-filter', 'example.com/#node=%E0');
+  await expect(page.locator('#node-picker .np-url .np-label')).toHaveText('https://example.com/#node=%E0');
+  await page.fill('#np-filter', '#node=%');
+  await expect(page.locator('#node-picker .np-empty')).toBeVisible();
+});
+
 test('card links show a hand exactly when a click would follow them', { tag: ['@nav', '@chrome'] }, async ({ page }) => {
   const card = await makeCardAt(page, 300, 300, { title: 'Src' });
   const body = card.locator('.card-body');
