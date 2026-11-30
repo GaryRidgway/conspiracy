@@ -398,8 +398,7 @@
         continue;
       }
       if (!card.body || !/<img/i.test(card.body)) continue;
-      const tmp = document.createElement('div');
-      tmp.innerHTML = card.body;
+      const tmp = inertHtml(card.body);   // unsanitized here — must not load or run
       const imgs = [...tmp.querySelectorAll('img[src^="data:image/"]')];
       if (!imgs.length) continue;
       for (const img of imgs) {
@@ -6714,8 +6713,7 @@
         continue;
       }
       if (!card.body || !/data-asset=/.test(card.body)) continue;
-      const tmp = document.createElement('div');
-      tmp.innerHTML = card.body;
+      const tmp = inertHtml(card.body);   // unsanitized here — must not load or run
       for (const img of tmp.querySelectorAll('img[data-asset]')) {
         const id = img.dataset.asset;
         const uri = await inline(id);
@@ -7182,9 +7180,19 @@
   const ALLOWED_TAGS = new Set(['B', 'I', 'EM', 'STRONG', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P', 'SPAN', 'A', 'IMG',
     'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'CAPTION']);
 
+  // Parse UNTRUSTED markup where nothing in it can act. An element made with
+  // document.createElement belongs to the live page even while detached: give
+  // it `<img src=x onerror=…>` via innerHTML and the image starts loading and
+  // the handler RUNS in our origin — before any sanitizer reads a node. A
+  // DOMParser document has no browsing context, so nothing loads, fetches or
+  // executes there. Every parse of stored/imported/merged HTML that hasn't been
+  // through sanitizeHtml() yet must come through here (sanitizeHtml included).
+  function inertHtml(html) {
+    return new DOMParser().parseFromString(String(html || ''), 'text/html').body;
+  }
+
   function sanitizeHtml(html) {
-    const src = document.createElement('div');
-    src.innerHTML = html || '';
+    const src = inertHtml(html);
     const out = document.createElement('div');
     const copy = (from, to) => {
       from.childNodes.forEach((n) => {

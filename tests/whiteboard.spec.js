@@ -562,6 +562,37 @@ test('a multi-delete asks once, ignores links inside the selection, and clears a
   await expect(btn).toHaveAttribute('title', 'Go to: Tgt');
 });
 
+// Board content is untrusted (imports, shared Drive boards, merges). Parsing a
+// card body must never load its images or run its handlers — not while
+// sanitizing for render, not in the inline-image migration, not in export.
+test('a hostile card body never runs script or fetches anything', { tag: ['@cards', '@boards'] }, async ({ page }) => {
+  const offsite = [];
+  await page.route((url) => !/^(localhost|127\.0\.0\.1)$/.test(url.hostname) && url.protocol !== 'data:', (route) => {
+    offsite.push(route.request().url());
+    return route.abort();
+  });
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const evil = 'onerror="window.__pwned=(window.__pwned||0)+1"';
+  const body = `<b>ok</b> <img src="https://tracker.invalid/p.gif" ${evil}> <img src="nope" ${evil}>` +
+    ` <img src="${png}"> <img data-asset="a_missing01" ${evil}>`;
+  await page.evaluate((b) => {
+    const cur = localStorage.getItem('whiteboard:current');
+    const k = 'whiteboard:board:' + cur;
+    const d = JSON.parse(localStorage.getItem(k));
+    d.cards.c_hostile = { x: 200, y: 200, title: 'Hostile', body: b };
+    localStorage.setItem(k, JSON.stringify(d));
+  }, body);
+  await page.reload();
+  const card = page.locator('.node.card[data-id="c_hostile"]');
+  await expect(card.locator('.card-body b')).toHaveText('ok');
+  // the boot migration hoists the inline PNG — so extractInlineImages parsed it too
+  await expect.poll(() => board(page)).not.toContain('data:image/png');
+  await page.click('#exportBtn');                         // the export inliner parses bodies as well
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  expect(offsite).toEqual([]);
+});
+
 test('iframes get default "Webpage N" titles and are renamable', { tag: '@frames' }, async ({ page }) => {
   await addFrame(page, EMBED_URL);
   await addFrame(page, EMBED_URL);

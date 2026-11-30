@@ -1415,6 +1415,15 @@ piece of work rather than a line of JSON.
   including the `blob:` one the renderer puts on live images, is stripped.
   Remote image URLs would be tracking pixels firing on every render for every
   viewer of a shared board.
+- **Untrusted markup is parsed only in an inert document** (`inertHtml()`, a
+  `DOMParser` doc). An element from `document.createElement` belongs to the
+  live page even while detached, so `div.innerHTML = untrusted` loads its
+  images and RUNS `onerror` handlers in our origin before any sanitizer reads
+  a node — that was a confirmed stored XSS in `sanitizeHtml` itself, the
+  inline-image migration and the export inliner. Assigning to a live element's
+  `innerHTML` is fine only for markup that already came out of
+  `sanitizeHtml()`. Test: "a hostile card body never runs script or fetches
+  anything".
 - Pasted images are canvas-downscaled (longest edge 1600px, WebP 0.85 with
   PNG fallback, halving until ≤ ~1.5MB) before going to the asset store — see
   *Image assets* for why they are not data URIs any more.
