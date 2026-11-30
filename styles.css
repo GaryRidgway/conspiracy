@@ -778,6 +778,7 @@ body.space-pan #viewport.panning,
    owns a slot in the stack rather than sharing one position. */
 #storage-notice { bottom: 5rem; }
 #tab-notice { bottom: 8.5rem; }
+#link-notice { bottom: 12rem; }
 
 /* ── Docked frame window — one frame's region as a second window on the
    right edge. #dock-world carries its own pan/zoom transform (same world
@@ -2205,6 +2206,18 @@ body.zoom-modifier .iframe-node.interactive .iframe-frame { pointer-events: none
 .card-body a[href] { cursor: pointer; }
 .card-body:focus a[href] { cursor: text; }
 body.link-mod .card-body:focus a[href] { cursor: pointer; }
+/* A link whose board item was deleted (derived at render, never stored):
+   dimmed, with a small ⚠. No hand anywhere — a click only explains what
+   happened. Same specificity as the rules above, so these must stay after. */
+.card-body a.link-broken { color: var(--text-3); border-bottom-color: rgba(171, 179, 197, 0.35); cursor: default; }
+.card-body:focus a.link-broken, body.link-mod .card-body:focus a.link-broken { cursor: text; }
+.card-body a.link-broken:hover { background: none; }
+.card-body a.link-broken::after {
+  content: '\26A0\FE0E';           /* text presentation, so `color` applies */
+  color: var(--accent);
+  font-size: 0.8em;
+  margin-left: 0.2em;
+}
 .card-body ul, .card-body ol { padding-left: 1.2rem; margin: 0.2rem 0; }
 .card-body b, .card-body strong { font-weight: 700; color: var(--text); }
 

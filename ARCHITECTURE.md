@@ -857,6 +857,21 @@ Copy-ID link pasted *back into the app* (card links, button links) is
 recognized by `deepLinkNodeId()` and navigates in place — it must never
 open the app in a second tab.
 
+Links to a deleted item. **Deleting never silently rewrites other content:**
+`deleteNodes()` (one commit for the whole selection, so one ⌘Z restores it)
+finds what links INTO the set — card-body chips, Copy-ID deep links pasted as
+web links, buttons that fly to it — from the *records*, not the DOM
+(unhydrated cards have links too), and asks: unwrap them (text kept, button
+targets cleared), keep them, or cancel. Cut passes `ask:false`. A link that
+survives its target — kept, or orphaned by a delete merged in from another
+tab/device, which no prompt can catch — shows as broken (`.link-broken`,
+dimmed + ⚠). That flag is **derived view state, never stored**:
+`sanitizeHtml` drops the class and title on the way into a record, and
+`refreshBrokenLinks()` re-derives it in `renderCard`, `reconcileToBoard`
+(undo/pull/merge) and `deleteNodes`, so a restored item heals its links
+with nothing to sync. Clicking one explains itself, offering Undo only when
+the very next undo step is the one that restores the item.
+
 ## Drive sync
 
 Opt-in per board (`drive.file` scope; no server anywhere). Google scripts load

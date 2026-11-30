@@ -264,6 +264,19 @@
     </div>
   </div>
 
+  <!-- Deleting items that other cards/buttons link to: unlink, keep, or cancel -->
+  <div id="unlink-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="unlink-title" aria-describedby="unlink-note">
+      <h2 id="unlink-title">Delete this item?</h2>
+      <p class="modal-note" id="unlink-note"></p>
+      <div class="modal-actions">
+        <button class="btn" id="unlink-cancel">Cancel</button>
+        <button class="btn" id="unlink-keep">Delete, keep links</button>
+        <button class="btn danger" id="unlink-confirm">Delete and unlink</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Board deletion confirmation: requires typing DELETE (a whole board is
        strictly bigger than a Clear, which already demands typing) -->
   <div id="delete-board-modal" class="modal-overlay hidden">

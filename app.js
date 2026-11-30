@@ -1267,6 +1267,14 @@
     for (const cid of connEls.keys()) drawConnection(cid);
     scheduleFrameEval();
   }
+  // Would the very next ⌘Z bring `id` back? Only then may a "deleted" notice
+  // offer Undo — an Undo that first reverts some later edit would be a lie.
+  function undoWouldRestore(id) {
+    const snap = coalesceTimer ? coalesceBase : undoStack[undoStack.length - 1];
+    if (!snap) return false;
+    const d = JSON.parse(snap);
+    return !!((d.cards && d.cards[id]) || (d.iframes && d.iframes[id]));
+  }
   function undo() {
     flushCoalesce();
     if (!undoStack.length) { updateHistoryButtons(); return; }
@@ -1984,6 +1992,7 @@
       bodyEl.innerHTML = sanitizeHtml(data.body || '');
       hydrateAssets(bodyEl);          // stored images carry a reference, not a src
     }
+    refreshBrokenLinks(bodyEl);       // class + title only, so safe mid-edit
     return el;
   }
 
@@ -2615,11 +2624,11 @@
           'sep',
           { label: 'Duplicate', action: () => duplicateNodes([id]) },
           { label: 'Copy', action: () => copyNodes([id]) },
-          { label: 'Cut', action: () => { copyNodes([id]); deleteNode(id); renderPinDock(); } },
+          { label: 'Cut', action: () => { copyNodes([id]); deleteNode(id, { ask: false }); renderPinDock(); } },
           'sep',
           { swatches: true, current: d.color || null, onPick: (key) => setNodesColor([id], key) },
           'sep',
-          { label: 'Delete button', danger: true, action: () => { deleteNode(id); renderPinDock(); } },
+          { label: 'Delete button', danger: true, action: () => deleteNode(id, { after: renderPinDock }) },
         ]);
       });
       pinDock.appendChild(chip);
@@ -4785,11 +4794,13 @@
   // ════════════════════════════════════════════════════════
   //  DELETE (any node) — also removes attached connections
   // ════════════════════════════════════════════════════════
-  function deleteNode(id) {
+  // One node's removal WITHOUT a commit: deleteNodes batches a whole selection,
+  // plus any link clean-up, into one commit so a single ⌘Z brings it all back.
+  function removeNode(id) {
     if (cropId === id) exitCrop();            // a mode can't outlive its node
     if (isDockTab(id)) undockNode(id);   // a tab can't outlive its owner
     // deleting a dock orphans its buttons in place (buttons that were ALSO
-    // selected get their own deleteNode call in the same sweep)
+    // selected get their own removeNode call in the same sweep)
     for (const c of Object.values(board.cards)) {
       if (c.kind === 'button' && c.attachedTo === id) {
         delete c.attachedTo;
@@ -4808,7 +4819,83 @@
       }
     }
     selectedNodes.delete(id);
-    commit();
+  }
+
+  // Delete `ids` as one undo step. When items outside the set link INTO it,
+  // ask first: unwrap those links (their text stays), keep them (they show as
+  // broken), or cancel. `ask:false` is for Cut, whose point is putting the
+  // items back. `after` runs once the delete lands — never on Cancel.
+  function deleteNodes(ids, { ask = true, after } = {}) {
+    const live = () => [...new Set(ids)].filter((id) => getNode(id));
+    if (!live().length) return;
+    const go = (unlink) => {
+      // re-read: a merge can land while the prompt is up
+      const now = live();
+      if (!now.length) return;
+      if (unlink) unlinkInto(now);
+      for (const id of now) removeNode(id);
+      commit();
+      refreshBrokenLinks();
+      if (after) after();
+    };
+    const refs = ask ? incomingLinks(live()) : [];
+    if (refs.length) openUnlinkModal(live(), refs, go);
+    else go(false);
+  }
+  function deleteNode(id, opts) { deleteNodes([id], opts); }
+
+  // Every item outside `ids` that links INTO them: card-body links (chips, and
+  // Copy-ID deep links pasted as web links) and buttons that fly to one. Reads
+  // the records, not the DOM — a card that hasn't hydrated still has links.
+  function incomingLinks(ids) {
+    const set = new Set(ids);
+    const refs = [];
+    for (const [cid, c] of Object.entries(board.cards)) {
+      if (set.has(cid)) continue;
+      if (c.kind === 'button') {
+        const a = c.action;
+        const t = a && (a.type === 'node' ? a.target : a.type === 'url' ? deepLinkNodeId(a.target) : null);
+        if (t && set.has(t)) refs.push({ id: cid, kind: 'button', count: 1 });
+      } else if (c.body && ids.some((t) => c.body.includes(t))) {   // cheap pre-filter before parsing
+        const n = linksInto(parseBody(c.body), set).length;
+        if (n) refs.push({ id: cid, kind: 'card', count: n });
+      }
+    }
+    return refs;
+  }
+  function parseBody(html) {
+    const d = document.createElement('div');
+    d.innerHTML = sanitizeHtml(html);
+    return d;
+  }
+  function linksInto(root, set) {
+    return [...root.querySelectorAll('a[href]')].filter((a) => set.has(linkTargetId(a)));
+  }
+  // Unwrap every link into `ids` (keeping its contents, like the picker's
+  // Remove) and clear buttons that fly to one. No commit — deleteNodes owns it.
+  function unlinkInto(ids) {
+    const set = new Set(ids);
+    let pinned = false;
+    for (const r of incomingLinks(ids)) {
+      const c = board.cards[r.id];
+      if (r.kind === 'button') {
+        delete c.action;
+        if (isPinned(r.id)) pinned = true;
+        else if (nodeEls.has(r.id)) renderCard(r.id);
+        continue;
+      }
+      // A body being edited is the source of truth — renderCard won't touch
+      // it, and its next save would write the links straight back — so
+      // unwrap in place there; anywhere else, in the record.
+      const el = nodeEls.get(r.id);
+      const bodyEl = el && el.querySelector('.card-body');
+      const editingIt = bodyEl && document.activeElement === bodyEl;
+      const root = editingIt ? bodyEl : parseBody(c.body);
+      for (const a of linksInto(root, set)) a.replaceWith(...a.childNodes);
+      c.body = sanitizeHtml(root.innerHTML);
+      if (!editingIt && el) renderCard(r.id);   // unhydrated cards render from the record later
+    }
+    if (pinned) renderPinDock();
   }
 
   // Create a node from a plain data object (a deep copy of another node's data);
@@ -5323,6 +5410,7 @@
     recomputeDockMembers();          // …and again now every element exists
     syncDockPanel();                 // docked frame's title may have changed
     layoutAttachments();
+    refreshBrokenLinks();            // an undo/merge can delete or restore a link's target
     for (const id of [...selectedNodes]) if (!nodeEls.has(id)) selectedNodes.delete(id);
     if (selectedConn && !connEls.has(selectedConn)) selectedConn = null;
     // Re-stamp what survived: a wholesale replacement can destroy and recreate an
@@ -5863,7 +5951,7 @@
       }
       items.push({ label: many ? 'Duplicate selection' : 'Duplicate', hint: '⌘D', action: duplicateSelection });
       items.push({ label: 'Copy', hint: '⌘C', action: copySelection });
-      items.push({ label: 'Cut', hint: '⌘X', action: () => { copySelection(); for (const nid of [...selectedNodes]) deleteNode(nid); } });
+      items.push({ label: 'Cut', hint: '⌘X', action: () => { copySelection(); deleteNodes([...selectedNodes], { ask: false }); } });
       if (clipboard) items.push({ label: 'Paste here', hint: '⌘V', action: () => pasteClipboard(world, { intoDock: inDockMenu }) });
       // frames can't come forward (always behind by design), so only offer the
       // item when the selection holds something stackable
@@ -5875,7 +5963,7 @@
       const curColor = (gn && gn.data.color) || null;   // reflects the right-clicked node
       items.push({ swatches: true, current: curColor, onPick: (key) => setNodesColor([...selectedNodes], key) });
       items.push('sep');
-      items.push({ label: many ? 'Delete selection' : 'Delete ' + nodeKind(id).toLowerCase(), hint: 'Del', danger: true, action: () => { for (const nid of [...selectedNodes]) deleteNode(nid); } });
+      items.push({ label: many ? 'Delete selection' : 'Delete ' + nodeKind(id).toLowerCase(), hint: 'Del', danger: true, action: () => deleteNodes([...selectedNodes]) });
     } else if (connG) {
       const id = connG.dataset.id;
       selectConn(id);
@@ -6508,6 +6596,46 @@
   document.getElementById('clear-cancel').addEventListener('click', closeClearModal);
   wireModal(clearModal, closeClearModal);
 
+  // ── Delete linked items (unlink / keep / cancel) — see deleteNodes ──
+  const unlinkModal = document.getElementById('unlink-modal');
+  const unlinkTitle = document.getElementById('unlink-title');
+  const unlinkNote = document.getElementById('unlink-note');
+  let unlinkGo = null;
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  function openUnlinkModal(ids, refs, go) {
+    if (!unlinkModal.classList.contains('hidden')) return;   // a repeat Delete keypress
+    unlinkGo = go;
+    const cards = refs.filter((r) => r.kind === 'card');
+    const buttons = refs.length - cards.length;
+    const links = cards.reduce((n, r) => n + r.count, 0);
+    unlinkTitle.textContent = ids.length === 1
+      ? 'Delete “' + nodeTitle(ids[0]) + '”?'
+      : 'Delete ' + ids.length + ' items?';
+    const from = [];
+    // "2 cards" when each holds one link; "3 links in 2 cards" otherwise
+    if (links) from.push(links === cards.length ? plural(links, 'card')
+      : plural(links, 'link') + ' in ' + plural(cards.length, 'card'));
+    if (buttons) from.push(plural(buttons, 'button'));
+    const what = [];
+    if (links) what.push('keeps the linked text');
+    if (buttons) what.push((buttons === 1 ? 'clears the button’s' : 'clears those buttons’') + ' target');
+    unlinkNote.textContent = (ids.length === 1 ? 'It is' : 'They are') + ' linked from ' +
+      from.join(' and ') + '. Unlinking ' + what.join(' and ') + '.';
+    rememberModalFocus();
+    unlinkModal.classList.remove('hidden');
+    document.getElementById('unlink-confirm').focus();
+  }
+  function closeUnlinkModal() { unlinkModal.classList.add('hidden'); unlinkGo = null; restoreModalFocus(); }
+  function finishUnlink(unlink) {
+    const go = unlinkGo;
+    closeUnlinkModal();
+    if (go) go(unlink);
+  }
+  document.getElementById('unlink-confirm').addEventListener('click', () => finishUnlink(true));
+  document.getElementById('unlink-keep').addEventListener('click', () => finishUnlink(false));
+  document.getElementById('unlink-cancel').addEventListener('click', closeUnlinkModal);
+  wireModal(unlinkModal, closeUnlinkModal);
+
   // ── Delete board (typed-DELETE confirmation modal) ──
   // Clearing a board demands typed confirmation; deleting a whole board is
   // strictly bigger, so it can't hide behind a double-click on a trash icon.
@@ -6838,7 +6966,7 @@
     if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x' && selectedNodes.size) {
       e.preventDefault();
       copySelection();
-      for (const id of [...selectedNodes]) deleteNode(id);
+      deleteNodes([...selectedNodes], { ask: false });
       return;
     }
     if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboard) {
@@ -6943,7 +7071,7 @@
     if ((e.key === 'Delete' || e.key === 'Backspace') && !editing && (selectedNodes.size || selectedConn)) {
       e.preventDefault();
       if (selectedConn) deleteConnection(selectedConn);
-      for (const id of [...selectedNodes]) deleteNode(id);
+      if (selectedNodes.size) deleteNodes([...selectedNodes]);
     }
     if (e.key === 'Escape') {
       if (editing) ae.blur();
@@ -7145,11 +7273,59 @@
   // external (http) links open in a new tab.
   function followLink(a) {
     const href = a.getAttribute('href');
-    // a pasted Copy-ID deep link is still a node link, just spelled as a URL
-    const nid = a.dataset.node || deepLinkNodeId(href);
+    const nid = linkTargetId(a);
     if (nid && getNode(nid)) { frameNode(nid); selectNode(nid); return; }
-    if (a.dataset.node) return;   // node link whose target was deleted
+    // a deleted target: say so rather than doing nothing (or, for a deep
+    // link, opening the whole app in a new tab only to land on nothing)
+    if (nid) { explainBrokenLink(nid); return; }
     if (href && /^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
+  }
+  // The board item a card-body link names: a chip's data-node, or a pasted
+  // Copy-ID deep link — still a node link, just spelled as a URL.
+  function linkTargetId(a) {
+    return a.dataset.node || deepLinkNodeId(a.getAttribute('href'));
+  }
+
+  // A link whose item is gone shows as broken (dimmed, ⚠). Derived view state,
+  // never stored: sanitizeHtml drops the class and title on the way into a
+  // record, so an undo or merge that restores the item heals the link on the
+  // next refresh, and nothing about it syncs. Refreshed by renderCard (its own
+  // body), reconcileToBoard (undo/pull/merge) and deleteNodes.
+  function refreshBrokenLinks(root) {
+    for (const a of (root || document).querySelectorAll('.card-body a[href]')) {
+      const id = linkTargetId(a);
+      const broken = !!id && !getNode(id);
+      if (a.classList.contains('link-broken') === broken) continue;
+      a.classList.toggle('link-broken', broken);
+      if (broken) a.title = 'Linked item was deleted';
+      else a.removeAttribute('title');
+    }
+  }
+
+  // Same non-blocking shape as the merge/storage notices, in its own slot.
+  const linkNotice = document.createElement('div');
+  linkNotice.id = 'link-notice';
+  linkNotice.className = 'app-notice hidden';
+  linkNotice.setAttribute('role', 'status');
+  linkNotice.innerHTML =
+    '<span class="notice-text"></span>' +
+    '<button class="notice-show hidden" type="button">Undo</button>' +
+    '<button class="notice-dismiss" type="button" title="Dismiss" aria-label="Dismiss">×</button>';
+  document.body.appendChild(linkNotice);
+  let linkNoticeTimer = null;
+  const hideLinkNotice = () => { linkNotice.classList.add('hidden'); clearTimeout(linkNoticeTimer); };
+  linkNotice.querySelector('.notice-dismiss').addEventListener('click', hideLinkNotice);
+  linkNotice.querySelector('.notice-show').addEventListener('click', () => { hideLinkNotice(); undo(); });
+  // Offer Undo only when the very next undo step is the one that restores it.
+  function explainBrokenLink(id) {
+    const canUndo = undoWouldRestore(id);
+    linkNotice.querySelector('.notice-text').textContent = canUndo
+      ? 'The item this links to was just deleted.'
+      : 'The item this links to was deleted.';
+    linkNotice.querySelector('.notice-show').classList.toggle('hidden', !canUndo);
+    linkNotice.classList.remove('hidden');
+    clearTimeout(linkNoticeTimer);
+    linkNoticeTimer = setTimeout(hideLinkNotice, 6000);
   }
   // Track ⌘/Ctrl so the CSS can show a hand over links in the card being
   // edited only while a click would follow them. Observes, never intercepts:
@@ -7649,6 +7825,7 @@
         if (auto) editingLink.textContent = nodeTitle(targetId);
       }
       closeNodePicker();
+      refreshBrokenLinks(bodyEl);   // a re-targeted broken link is whole again
       saveCardBody(activeBody.id, bodyEl);
       return;
     }
@@ -7668,6 +7845,7 @@
         editingLink.replaceWith(makeWebLink(url, auto ? url : editingLink.textContent));
       }
       closeNodePicker();
+      refreshBrokenLinks(bodyEl);
       saveCardBody(activeBody.id, bodyEl);
       return;
     }

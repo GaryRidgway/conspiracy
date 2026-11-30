@@ -430,11 +430,12 @@ test('the link picker hints at IDs and survives a malformed #node= escape', { ta
 });
 
 test('card links show a hand exactly when a click would follow them', { tag: ['@nav', '@chrome'] }, async ({ page }) => {
+  const targetId = await (await makeCardAt(page, 700, 300, { title: 'Tgt' })).getAttribute('data-id');
   const card = await makeCardAt(page, 300, 300, { title: 'Src' });
   const body = card.locator('.card-body');
-  await body.evaluate((b) => {
-    b.innerHTML = 'x <a href="https://a.example">web</a> <a class="node-link" href="#node=q" data-node="q" contenteditable="false">chip</a>';
-  });
+  await body.evaluate((b, t) => {
+    b.innerHTML = `x <a href="https://a.example">web</a> <a class="node-link" href="#node=${t}" data-node="${t}" contenteditable="false">chip</a>`;
+  }, targetId);
   const cursors = () => body.locator('a').evaluateAll((as) => as.map((a) => getComputedStyle(a).cursor));
 
   await page.keyboard.press('Escape');
@@ -448,6 +449,117 @@ test('card links show a hand exactly when a click would follow them', { tag: ['@
   await expect.poll(cursors).toEqual(['pointer', 'pointer']);       // …and ⌘/Ctrl-click follows
   await page.keyboard.up('ControlOrMeta');
   await expect.poll(cursors).toEqual(['text', 'text']);
+});
+
+// Link Src's body to Tgt through the picker; returns both ids.
+async function linkedPair(page) {
+  const target = await makeCardAt(page, 700, 300, { title: 'Tgt' });
+  const targetId = await target.getAttribute('data-id');
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await page.keyboard.type('see ');
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'Tgt');
+  await page.click(`#node-picker .np-item[data-id="${targetId}"]`);
+  await expect(body.locator('a.node-link')).toHaveAttribute('data-node', targetId);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  return { target, targetId, card, body };
+}
+
+test('deleting a linked item asks first; Delete and unlink keeps the text, and one undo restores both', { tag: ['@nav', '@undo'] }, async ({ page }) => {
+  const { target, targetId, body } = await linkedPair(page);
+  await target.locator('.card-delete').click();
+  const modal = page.locator('#unlink-modal');
+  await expect(modal).toBeVisible();
+  await expect(page.locator('#unlink-title')).toHaveText('Delete “Tgt”?');
+  await expect(page.locator('#unlink-note')).toHaveText('It is linked from 1 card. Unlinking keeps the linked text.');
+  await expect(page.locator('#unlink-confirm')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(modal).toBeHidden();
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(0);
+  await expect(body.locator('a')).toHaveCount(0);
+  await expect(body).toContainText('see Tgt');
+
+  await page.click('#undoBtn');                                  // ONE step brings back both
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(1);
+  await expect(body.locator('a.node-link')).toHaveAttribute('data-node', targetId);
+});
+
+test('Cancel or Escape keeps a linked item; Cut never asks', { tag: '@nav' }, async ({ page }) => {
+  const { target, targetId } = await linkedPair(page);
+  await target.locator('.card-delete').click();
+  await page.click('#unlink-cancel');
+  await expect(page.locator('#unlink-modal')).toBeHidden();
+  await target.locator('.card-delete').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#unlink-modal')).toBeHidden();
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(1);
+
+  await target.locator('.card-header').click({ position: { x: 20, y: 10 } });
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(0);
+  await expect(page.locator('#unlink-modal')).toBeHidden();
+});
+
+test('a kept link to a deleted item shows as broken, explains itself, and heals on undo', { tag: ['@nav', '@undo'] }, async ({ page }) => {
+  const { target, targetId, body } = await linkedPair(page);
+  await target.locator('.card-delete').click();
+  await page.click('#unlink-keep');
+  const chip = body.locator('a.node-link');
+  await expect(chip).toHaveClass(/link-broken/);
+  await expect(chip).toHaveAttribute('title', 'Linked item was deleted');
+  expect(await chip.evaluate((a) => getComputedStyle(a).cursor)).toBe('default');
+  expect(await chip.evaluate((a) => getComputedStyle(a, '::after').content)).toContain('⚠');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await board(page)).not.toContain('link-broken');     // view state, never stored
+
+  await chip.click();                                            // not editing: a plain click
+  const notice = page.locator('#link-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice.locator('.notice-text')).toHaveText('The item this links to was just deleted.');
+  await notice.locator('.notice-show').click();                  // Undo
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(1);
+  await expect(notice).toBeHidden();
+  await expect(chip).not.toHaveClass(/link-broken/);
+  await expect(chip).not.toHaveAttribute('title', /.+/);
+});
+
+test('the broken-link notice offers Undo only when the next undo restores the item', { tag: '@nav' }, async ({ page }) => {
+  const { target, body } = await linkedPair(page);
+  await target.locator('.card-delete').click();
+  await page.click('#unlink-keep');
+  await makeCardAt(page, 500, 600, { title: 'Later' });          // a later edit now sits on top of the stack
+  await page.keyboard.press('Escape');
+  await body.locator('a.node-link').click();
+  await expect(page.locator('#link-notice .notice-text')).toHaveText('The item this links to was deleted.');
+  await expect(page.locator('#link-notice .notice-show')).toBeHidden();
+});
+
+test('a multi-delete asks once, ignores links inside the selection, and clears a button that targets an item', { tag: ['@nav', '@buttons'] }, async ({ page }) => {
+  const { target, targetId, card, body } = await linkedPair(page);
+  await page.click('#addButton');
+  await page.fill('#bl-input', 'Tgt');
+  await page.locator('#bl-list .np-item', { hasText: 'Tgt' }).click();
+  const btn = page.locator('.btn-node');
+  await expect(btn).toHaveAttribute('title', 'Go to: Tgt');
+  await page.keyboard.press('Escape');
+
+  // Src + Tgt together: Src's link is inside the selection, so only the button counts
+  await target.locator('.card-header').click({ position: { x: 20, y: 10 } });
+  await card.locator('.card-header').click({ position: { x: 20, y: 10 }, modifiers: ['Shift'] });
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#unlink-title')).toHaveText('Delete 2 items?');
+  await expect(page.locator('#unlink-note')).toHaveText('They are linked from 1 button. Unlinking clears the button’s target.');
+  await page.click('#unlink-confirm');
+  await expect(page.locator('.node.card')).toHaveCount(0);
+  await expect(btn).toHaveAttribute('title', 'Click to set this button’s link');
+
+  await page.click('#undoBtn');
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(1);
+  await expect(body.locator('a.node-link')).toHaveAttribute('data-node', targetId);
+  await expect(btn).toHaveAttribute('title', 'Go to: Tgt');
 });
 
 test('iframes get default "Webpage N" titles and are renamable', { tag: '@frames' }, async ({ page }) => {
