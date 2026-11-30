@@ -451,6 +451,45 @@ test('card links show a hand exactly when a click would follow them', { tag: ['@
   await expect.poll(cursors).toEqual(['text', 'text']);
 });
 
+// A picker opened from one card must never save into another: clicking into
+// card B with A's picker open used to land the link in A's DOM while writing
+// B's body over A's record.
+test('the link picker never writes one card’s text into another', { tag: '@nav' }, async ({ page }) => {
+  const tgtId = await (await makeCardAt(page, 700, 520, { title: 'Tgt' })).getAttribute('data-id');
+  const a = await makeCardAt(page, 300, 300, { title: 'A', body: 'alpha' });
+  const b = await makeCardAt(page, 700, 300, { title: 'B', body: 'beta words' });
+  const aId = await a.getAttribute('data-id'), bId = await b.getAttribute('data-id');
+  const stored = () => board(page).then((raw) => { const c = JSON.parse(raw).cards; return [c[aId].body, c[bId].body]; });
+
+  // open A's picker, then click into B: the picker closes, nothing is written
+  await a.locator('.card-body').click();
+  await page.click('#tt-link');
+  await expect(page.locator('#node-picker')).toBeVisible();
+  await b.locator('.card-body').click();
+  await expect(page.locator('#node-picker')).toBeHidden();
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  let [aBody, bBody] = await stored();
+  expect(aBody).toContain('alpha');
+  expect(bBody).toContain('beta words');
+
+  // keyboard activation (no mousedown) in B must not reuse A's old range
+  await b.locator('.card-body').click();
+  await page.keyboard.press('End');
+  await page.locator('#tt-link').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#node-picker')).toBeVisible();
+  await page.fill('#np-filter', 'Tgt');
+  await page.click(`#node-picker .np-item[data-id="${tgtId}"]`);
+  await expect(b.locator('a.node-link')).toHaveAttribute('data-node', tgtId);
+  await expect(a.locator('a')).toHaveCount(0);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  [aBody, bBody] = await stored();
+  expect(aBody).toContain('alpha');
+  expect(aBody).not.toContain('beta');
+  expect(bBody).toContain('beta words');
+  expect(bBody).toContain(`data-node="${tgtId}"`);
+});
+
 // Link Src's body to Tgt through the picker; returns both ids.
 async function linkedPair(page) {
   const target = await makeCardAt(page, 700, 300, { title: 'Tgt' });

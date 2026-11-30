@@ -2045,7 +2045,11 @@
     });
 
     // rich-text editing: floating toolbar on focus.
-    bodyEl.addEventListener('focus', () => { activeBody = { id, el: bodyEl }; showTextToolbar(el); });
+    bodyEl.addEventListener('focus', () => {
+      closeNodePickerForOtherCard(id);   // a picker opened for one card must never act on another
+      activeBody = { id, el: bodyEl };
+      showTextToolbar(el);
+    });
     bodyEl.addEventListener('blur', () => { setTimeout(hideTextToolbarIfIdle, 150); });
     // Follow a link on plain click when NOT editing this card; while editing,
     // require ⌘/Ctrl (plain click places the caret). Handled on pointerdown so
@@ -7597,14 +7601,28 @@
 
   // ── inline node links ──
   const ttLink = document.getElementById('tt-link');
-  ttLink.addEventListener('mousedown', (e) => {
-    e.preventDefault();
+  // Capture where the link goes BEFORE focus leaves the card. mousedown is the
+  // last moment a pointer press still has it; a keyboard or screen-reader
+  // activation fires click alone, so click captures too unless mousedown just
+  // did — otherwise it would reuse a range left over from an earlier pick.
+  let linkCaptured = false;
+  function captureLinkTarget() {
     const sel = window.getSelection();
-    savedRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const r = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    savedRange = r && activeBody && activeBody.el.contains(r.startContainer) ? r.cloneRange() : null;
     // if the caret/selection is on an existing link, the picker re-targets it
     editingLink = activeBody ? linkAtSelection(activeBody.el) : null;
+  }
+  ttLink.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    captureLinkTarget();
+    linkCaptured = true;
   });
-  ttLink.addEventListener('click', () => openNodePicker());
+  ttLink.addEventListener('click', () => {
+    if (!linkCaptured) captureLinkTarget();
+    linkCaptured = false;
+    openNodePicker();
+  });
 
   let pickerReleased = false;
   function positionNodePicker() {
@@ -7640,8 +7658,10 @@
     lockTo(nodePicker, left, top);                            // steady tracking → instant
   }
   function isWebLink(a) { return !!a && !a.classList.contains('node-link'); }
+  let pickerFor = null;          // id of the card the open picker belongs to
   function openNodePicker() {
     if (!activeBody) return;
+    pickerFor = activeBody.id;
     // editing a web link: start from its current URL so a typo fix is one
     // keystroke away (it's selected, so typing a search replaces it)
     const prefill = isWebLink(editingLink) ? (editingLink.getAttribute('href') || '') : '';
@@ -7656,7 +7676,18 @@
     npFilter.focus();
     npFilter.select();
   }
-  function closeNodePicker() { nodePicker.classList.add('hidden'); editingLink = null; }
+  function closeNodePicker() {
+    nodePicker.classList.add('hidden');
+    editingLink = null;
+    savedRange = null;           // never carried into a later pick
+    pickerFor = null;
+  }
+  // Focus moved into a different card while the picker was open: its saved
+  // range and link belong to the card it was opened from, so close it rather
+  // than let a pick land in one card while another card's record is saved.
+  function closeNodePickerForOtherCard(id) {
+    if (pickerFor && pickerFor !== id && !nodePicker.classList.contains('hidden')) closeNodePicker();
+  }
 
   function renderPickerList(filter) {
     hydrateAll();          // search text lives in the DOM
@@ -7789,10 +7820,19 @@
   // Replace the selection captured when the picker opened (or the caret) with
   // the link `build(selectedText)` returns, leaving the caret after it.
   function insertLinkAtSelection(build) {
-    const bodyEl = activeBody.el;
+    // Pin the card NOW: restoring a range can move focus, and the focus
+    // handler would repoint activeBody — saving one card's DOM into another's record.
+    const { id, el: bodyEl } = activeBody;
     bodyEl.focus();
     const sel = window.getSelection();
-    if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
+    sel.removeAllRanges();
+    if (savedRange && bodyEl.contains(savedRange.startContainer)) sel.addRange(savedRange);
+    else {
+      const end = document.createRange();   // no usable range in this card: append at its end
+      end.selectNodeContents(bodyEl);
+      end.collapse(false);
+      sel.addRange(end);
+    }
     const range = sel.rangeCount ? sel.getRangeAt(0) : null;
     const a = build(range && !range.collapsed ? range.toString() : '');
 
@@ -7810,7 +7850,7 @@
       bodyEl.appendChild(a);
     }
     closeNodePicker();
-    saveCardBody(activeBody.id, bodyEl);
+    saveCardBody(id, bodyEl);
   }
 
   function insertNodeLink(targetId) {
