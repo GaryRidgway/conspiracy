@@ -257,6 +257,106 @@ test('plain-clicking a card link follows it when not editing', { tag: '@nav' }, 
   await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveClass(/selected/);
 });
 
+// Web links must never actually open a tab here: the suite stays network-clean.
+const stubWindowOpen = (page) => page.evaluate(() => {
+  window.__opened = [];
+  window.open = (u) => { window.__opened.push(u); return null; };
+});
+const putCaretIn = (link) => link.evaluate((a) => {
+  a.closest('.card-body').focus();
+  const r = document.createRange();
+  r.setStart(a.firstChild, 1);
+  r.collapse(true);
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+});
+
+test('the link button inserts a web link from a pasted URL, and clicking it opens a tab', { tag: '@nav' }, async ({ page }) => {
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await page.keyboard.type('see ');
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'example.com/page');    // no scheme: normalized to https
+  await expect(page.locator('#node-picker .np-url .np-label')).toHaveText('https://example.com/page');
+  await page.keyboard.press('Enter');                   // the only hit is auto-highlighted
+
+  const link = body.locator('a[href="https://example.com/page"]');
+  await expect(link).toHaveText('https://example.com/page');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).not.toHaveClass(/node-link/);
+  await expectSaved(page, 'href=\\"https://example.com/page\\"');
+
+  await stubWindowOpen(page);
+  await page.keyboard.press('Escape');                  // stop editing; a plain click now follows
+  await link.click();
+  expect(await page.evaluate(() => window.__opened)).toEqual(['https://example.com/page']);
+});
+
+test('a web link wraps the selected text, and a bare domain yields to board hits', { tag: '@nav' }, async ({ page }) => {
+  await makeCardAt(page, 700, 300, { title: 'v1.2 notes' });
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await page.keyboard.type('the docs');
+  await page.keyboard.down('Shift');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.up('Shift');
+
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'v1.2');                // URL-shaped, but also a card's title
+  await expect(page.locator('#node-picker .np-item').first()).not.toHaveClass(/np-url/);
+  await expect(page.locator('#node-picker .np-item').last()).toHaveClass(/np-url/);
+  await page.fill('#np-filter', 'https://docs.example.com');   // explicit scheme goes on top
+  await expect(page.locator('#node-picker .np-item').first()).toHaveClass(/np-url/);
+  await page.keyboard.press('Enter');
+
+  const link = body.locator('a[href="https://docs.example.com"]');
+  await expect(link).toHaveText('docs');
+  await expect(body).toContainText('the docs');
+});
+
+test('the link button edits a web link: re-target, turn into a node link, or remove', { tag: '@nav' }, async ({ page }) => {
+  const target = await makeCardAt(page, 700, 300, { title: 'Tgt' });
+  const targetId = await target.getAttribute('data-id');
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.click();
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'https://old.example.com');
+  await page.keyboard.press('Enter');
+  const web = body.locator('a[href^="http"]');
+  await expect(web).toHaveText('https://old.example.com');
+
+  // caret inside the link → the picker edits it, starting from its URL
+  await putCaretIn(web);
+  await page.click('#tt-link');
+  await expect(page.locator('#np-filter')).toHaveValue('https://old.example.com');
+  await expect(page.locator('#np-filter')).toHaveAttribute('placeholder', /Change link target/);
+  await page.fill('#np-filter', 'https://new.example.com');
+  await page.keyboard.press('Enter');
+  await expect(web).toHaveCount(1);
+  await expect(web).toHaveAttribute('href', 'https://new.example.com');
+  await expect(web).toHaveText('https://new.example.com');   // auto label follows
+
+  // re-target to a board item: becomes a chip
+  await putCaretIn(web);
+  await page.click('#tt-link');
+  await page.fill('#np-filter', 'Tgt');
+  await page.click(`#node-picker .np-item[data-id="${targetId}"]`);
+  await expect(body.locator('a[href^="http"]')).toHaveCount(0);
+  await expect(body.locator('a.node-link')).toHaveAttribute('data-node', targetId);
+
+  // and a hand-labelled web link unwraps to its text on Remove
+  await body.evaluate((b) => { b.innerHTML = 'read <a href="https://x.example.com">this</a>'; });
+  await putCaretIn(body.locator('a[href^="http"]'));
+  await page.click('#tt-link');
+  await page.click('#node-picker .np-remove');
+  await expect(body.locator('a')).toHaveCount(0);
+  await expect(body).toHaveText('read this');
+});
+
 test('iframes get default "Webpage N" titles and are renamable', { tag: '@frames' }, async ({ page }) => {
   await addFrame(page, EMBED_URL);
   await addFrame(page, EMBED_URL);

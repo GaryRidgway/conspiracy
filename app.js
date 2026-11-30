@@ -6334,7 +6334,7 @@
 
   // A plain search term filters board items; anything URL-shaped enables the
   // "Link to URL" action instead.
-  function blLooksLikeUrl(v) {
+  function looksLikeUrl(v) {
     const s = (v || '').trim();
     return /^https?:\/\/\S+$/i.test(s) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s);
   }
@@ -6344,7 +6344,7 @@
     // a pasted Copy-ID deep link names a board item: search by the id in it
     const hashId = deepLinkNodeId(raw);
     const q = (hashId && getNode(hashId) ? hashId : raw).toLowerCase();
-    blUseUrl.disabled = !blLooksLikeUrl(raw);
+    blUseUrl.disabled = !looksLikeUrl(raw);
     blList.innerHTML = '';
     let any = false;
     for (const id of nodeEls.keys()) {
@@ -6367,14 +6367,14 @@
     if (!any) {
       const empty = document.createElement('div');
       empty.className = 'np-empty';
-      empty.textContent = blLooksLikeUrl(q) ? 'Press Enter to link this URL' : 'No matching items';
+      empty.textContent = looksLikeUrl(q) ? 'Press Enter to link this URL' : 'No matching items';
       blList.appendChild(empty);
     }
     blNav.setSel(0);
   }
   function submitBlUrl() {
     const url = normalizeUrl(blInput.value);
-    if (!url || !blLooksLikeUrl(blInput.value)) { blInput.focus(); return; }
+    if (!url || !looksLikeUrl(blInput.value)) { blInput.focus(); return; }
     const btn = blButtonId;
     closeButtonLinkModal();
     setButtonAction(btn, { type: 'url', target: url });
@@ -6390,7 +6390,7 @@
       const nid = deepLinkNodeId(blInput.value);
       const sel = blNav.selected() || blList.querySelector('.np-item');
       if (nid && getNode(nid) && sel) { sel.click(); return; }
-      if (blLooksLikeUrl(blInput.value)) { submitBlUrl(); return; }
+      if (looksLikeUrl(blInput.value)) { submitBlUrl(); return; }
       if (sel) sel.click();
     }
   });
@@ -7189,19 +7189,20 @@
   // ── floating toolbar ──
   let activeBody = null;        // { id, el } of the card body being edited
   let savedRange = null;        // selection captured when opening the picker
-  let editingLink = null;       // an existing node-link the picker will re-target
+  let editingLink = null;       // an existing link (node chip or web link) the picker will re-target
 
-  // The node-link the caret/selection is currently on (so the link button
-  // edits it instead of inserting a new one), or null.
-  function nodeLinkAtSelection(bodyEl) {
+  // The link the caret/selection is currently on (so the link button edits
+  // it instead of inserting a new one), or null.
+  function linkAtSelection(bodyEl) {
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount) return null;
     const r = sel.getRangeAt(0);
     if (!bodyEl.contains(r.startContainer)) return null;
     const isLink = (n) => (n && n.nodeType === 1 && n.matches && n.matches('a.node-link')) ? n : null;
-    // 1) selection inside a chip (rare — chips are contenteditable=false)
+    // 1) caret inside a link: the usual case for a web link (its text is
+    //    editable), rare for a chip (contenteditable=false)
     const startEl = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
-    const anc = startEl && startEl.closest && startEl.closest('a.node-link');
+    const anc = startEl && startEl.closest && startEl.closest('a.node-link, a[href]');
     if (anc && bodyEl.contains(anc)) return anc;
     // 2) element container: chip selected, or sitting at / just before the offset
     const fromEl = (cont, off) => cont && cont.nodeType === 1
@@ -7396,7 +7397,7 @@
     const sel = window.getSelection();
     savedRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
     // if the caret/selection is on an existing link, the picker re-targets it
-    editingLink = activeBody ? nodeLinkAtSelection(activeBody.el) : null;
+    editingLink = activeBody ? linkAtSelection(activeBody.el) : null;
   });
   ttLink.addEventListener('click', () => openNodePicker());
 
@@ -7433,17 +7434,22 @@
     }
     lockTo(nodePicker, left, top);                            // steady tracking → instant
   }
+  function isWebLink(a) { return !!a && !a.classList.contains('node-link'); }
   function openNodePicker() {
     if (!activeBody) return;
-    renderPickerList('');
+    // editing a web link: start from its current URL so a typo fix is one
+    // keystroke away (it's selected, so typing a search replaces it)
+    const prefill = isWebLink(editingLink) ? (editingLink.getAttribute('href') || '') : '';
+    renderPickerList(prefill);
     pickerReleased = false;
     nodePicker.classList.remove('gliding');
     clearTimeout(nodePicker._glideTimer);
     nodePicker.classList.remove('hidden');
     positionNodePicker();
-    npFilter.value = '';
-    npFilter.placeholder = editingLink ? 'Change link target…' : 'Search this board, or paste an ID…';
+    npFilter.value = prefill;
+    npFilter.placeholder = editingLink ? 'Change link target…' : 'Search this board, or paste a URL…';
     npFilter.focus();
+    npFilter.select();
   }
   function closeNodePicker() { nodePicker.classList.add('hidden'); editingLink = null; }
 
@@ -7486,6 +7492,25 @@
       item.addEventListener('click', () => insertNodeLink(id));
       npList.appendChild(item);
     }
+    // URL-shaped input offers a web link. A deep link that resolves on THIS
+    // board is a node link (ARCHITECTURE.md → deep links), so no URL row then.
+    // An explicit http(s):// is unambiguous and goes on top; a bare
+    // "example.com" also matches things like "v1.2", so it yields to real
+    // board hits and only wins Enter when nothing on the board matched.
+    const deepId = deepLinkNodeId(raw);
+    if (looksLikeUrl(raw) && !(deepId && getNode(deepId))) {
+      const url = normalizeUrl(raw);
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'np-item np-url';
+      item.innerHTML = '<span class="np-type">Web link</span><span class="np-label"></span>';
+      item.querySelector('.np-label').textContent = url;
+      item.addEventListener('mousedown', (e) => e.preventDefault());
+      item.addEventListener('click', () => insertUrlLink(url));
+      if (/^https?:\/\//i.test(raw)) npList.insertBefore(item, npList.querySelector('.np-item:not(.np-remove)'));
+      else npList.appendChild(item);
+      any = true;
+    }
     if (!any) {
       const empty = document.createElement('div');
       empty.className = 'np-empty';
@@ -7519,48 +7544,58 @@
     }
   });
 
-  // Unwrap the chip being edited back to its plain text.
+  // Unwrap the link being edited, keeping its contents (a web link's text is
+  // ordinary editable text and may carry formatting; a chip's is plain).
   function removeEditingLink() {
     if (activeBody && editingLink && activeBody.el.contains(editingLink)) {
-      editingLink.replaceWith(document.createTextNode(editingLink.textContent));
+      editingLink.replaceWith(...editingLink.childNodes);
       saveCardBody(activeBody.id, activeBody.el);
     }
     closeNodePicker();
     if (activeBody) activeBody.el.focus();
   }
 
-  function insertNodeLink(targetId) {
-    if (!activeBody) return;
-    const bodyEl = activeBody.el;
-
-    // Editing an existing link: just re-target it (and refresh an auto label).
-    if (editingLink && bodyEl.contains(editingLink)) {
-      const oldId = editingLink.dataset.node;
-      const wasAutoLabel = editingLink.textContent === nodeTitle(oldId);
-      editingLink.dataset.node = targetId;
-      editingLink.setAttribute('href', '#node=' + encodeURIComponent(targetId));
-      if (wasAutoLabel) editingLink.textContent = nodeTitle(targetId);
-      closeNodePicker();
-      saveCardBody(activeBody.id, bodyEl);
-      return;
-    }
-
-    bodyEl.focus();
-    const sel = window.getSelection();
-    if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
-    const range = sel.rangeCount ? sel.getRangeAt(0) : null;
-
+  function makeNodeLink(targetId, text) {
     const a = document.createElement('a');
     a.className = 'node-link';
     a.setAttribute('href', '#node=' + encodeURIComponent(targetId));
     a.setAttribute('data-node', targetId);
     a.setAttribute('contenteditable', 'false');
-    a.textContent = (range && !range.collapsed) ? range.toString() : nodeTitle(targetId);
+    a.textContent = text;
+    return a;
+  }
+  // Same attributes sanitizeHtml() gives a web link, so the live DOM matches
+  // what the next render of the saved body produces.
+  function makeWebLink(url, text) {
+    const a = document.createElement('a');
+    a.setAttribute('href', url);
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+    a.textContent = text;
+    return a;
+  }
+  // A link whose text is still what the picker filled in (a node's title, or
+  // the URL itself) follows a re-target; text the user typed is kept.
+  function hasAutoLabel(a) {
+    return isWebLink(a)
+      ? a.textContent === a.getAttribute('href')
+      : a.textContent === nodeTitle(a.dataset.node);
+  }
+
+  // Replace the selection captured when the picker opened (or the caret) with
+  // the link `build(selectedText)` returns, leaving the caret after it.
+  function insertLinkAtSelection(build) {
+    const bodyEl = activeBody.el;
+    bodyEl.focus();
+    const sel = window.getSelection();
+    if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
+    const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const a = build(range && !range.collapsed ? range.toString() : '');
 
     if (range) {
       range.deleteContents();
       range.insertNode(a);
-      const space = document.createTextNode(' ');
+      const space = document.createTextNode(' ');
       a.after(space);
       const after = document.createRange();
       after.setStartAfter(space);
@@ -7572,6 +7607,47 @@
     }
     closeNodePicker();
     saveCardBody(activeBody.id, bodyEl);
+  }
+
+  function insertNodeLink(targetId) {
+    if (!activeBody) return;
+    const bodyEl = activeBody.el;
+
+    // Editing an existing link: re-target it (and refresh an auto label).
+    if (editingLink && bodyEl.contains(editingLink)) {
+      const auto = hasAutoLabel(editingLink);
+      if (isWebLink(editingLink)) {
+        // a web link becomes a chip — a different element, not new attributes
+        editingLink.replaceWith(makeNodeLink(targetId, auto ? nodeTitle(targetId) : editingLink.textContent));
+      } else {
+        editingLink.dataset.node = targetId;
+        editingLink.setAttribute('href', '#node=' + encodeURIComponent(targetId));
+        if (auto) editingLink.textContent = nodeTitle(targetId);
+      }
+      closeNodePicker();
+      saveCardBody(activeBody.id, bodyEl);
+      return;
+    }
+    insertLinkAtSelection((text) => makeNodeLink(targetId, text || nodeTitle(targetId)));
+  }
+
+  function insertUrlLink(url) {
+    if (!activeBody) return;
+    const bodyEl = activeBody.el;
+
+    if (editingLink && bodyEl.contains(editingLink)) {
+      const auto = hasAutoLabel(editingLink);
+      if (isWebLink(editingLink)) {
+        editingLink.setAttribute('href', url);
+        if (auto) editingLink.textContent = url;
+      } else {
+        editingLink.replaceWith(makeWebLink(url, auto ? url : editingLink.textContent));
+      }
+      closeNodePicker();
+      saveCardBody(activeBody.id, bodyEl);
+      return;
+    }
+    insertLinkAtSelection((text) => makeWebLink(url, text || url));
   }
 
   // ════════════════════════════════════════════════════════
