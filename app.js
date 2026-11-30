@@ -8256,7 +8256,12 @@
   // Link the current board to Drive: create its file (or reuse if already
   // linked), flip the library entry to Drive mode, and let future edits sync.
   async function linkCurrentBoardToDrive() {
-    const entry = libraryEntry(currentBoardId);
+    // Pin the board NOW. Folder creation and image uploads take seconds, and
+    // the user can switch boards meanwhile; re-reading currentBoardId after
+    // them linked the board they switched TO to this board's file (with this
+    // board's content as its merge base), so the next sync wrote it over ours.
+    const id = currentBoardId;
+    const entry = libraryEntry(id);
     if (!entry) return;
     saveCurrent();                       // flush any pending local edits first
     setDriveState('syncing', 'Drive: saving…');
@@ -8266,7 +8271,7 @@
       // A Drive board is a folder: the JSON at its top level, image bytes in an
       // `assets` subfolder. Build the folder and upload the bytes BEFORE the
       // JSON, so Drive never holds a board whose image references dangle.
-      let layout = entry.driveFileId ? await ensureDriveLayout(currentBoardId) : null;
+      let layout = entry.driveFileId ? await ensureDriveLayout(id) : null;
       if (!entry.driveFileId) {
         const folder = await DRIVE.createFolder(entry.name || 'Untitled board');
         layout = { folderId: folder.id, assetsId: (await DRIVE.createFolder('assets', folder.id)).id };
@@ -8275,15 +8280,15 @@
       const res = entry.driveFileId
         ? await DRIVE.updateFile(entry.driveFileId, body)
         : await DRIVE.createFile(entry.name || 'Untitled board', body, layout.folderId);
-      const lib = loadLibrary();
-      const e = lib.find((b) => b.id === currentBoardId);
+      const lib = loadLibrary();          // fresh: a rename may have landed meanwhile
+      const e = lib.find((b) => b.id === id);
       if (e) {
         e.mode = 'drive'; e.driveFileId = res.id;
         if (layout) { e.driveFolderId = layout.folderId; e.driveAssetsFolderId = layout.assetsId; }
         saveLibrary(lib);
       }
-      setDriveSyncMeta(currentBoardId, snapshot.version, res.version);
-      saveBase(currentBoardId, snapshot);   // this pushed state is the merge base
+      setDriveSyncMeta(id, snapshot.version, res.version);
+      saveBase(id, snapshot);             // this pushed state is the merge base
       rememberDriveOptIn();
       renderBoardMenu();
       updateDriveUI();

@@ -15,8 +15,8 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | # | Problem |
 |---|---|
 | 3.1 | ✅ Fixed: a card body could run script when loaded |
-| 11.1 | Picking a link after clicking into another card overwrites the first card's text |
-| 5.1 | Switching boards during "Save to Drive" links the wrong board to the Drive file |
+| 11.1 | ✅ Fixed: picking a link after clicking into another card overwrote the first card's text |
+| 5.1 | ✅ Fixed: switching boards during "Save to Drive" linked the wrong board to the Drive file |
 | 5.2 | "Open from Drive" on a board you already have discards local changes, or pushes stale content over Drive |
 | 2.1 | Upgrading a pre-library board deletes it when storage is full |
 | 9.1 | Switching boards while a big board is still loading throws and half-finishes the switch |
@@ -411,7 +411,7 @@ main reconcile branches honor them: meta is read before content,
 branch snapshots first, and the lock is single-flight. The bugs are in the
 paths *around* that machine, which don't follow the same rules.
 
-### 5.1 — High: switching boards while "Save to Drive" runs links the wrong board
+### 5.1 — High: switching boards while "Save to Drive" runs links the wrong board · ✅ FIXED
 
 `linkCurrentBoardToDrive` (`app.js:8218`) reads `currentBoardId` **again**
 after its awaits, which create two folders, upload every image and create the
@@ -1039,7 +1039,7 @@ range calling `saveCurrent()` first. ⌘K takes ~60–90 ms per keystroke at
 Playwright; 11.5–11.7 are from reading. **11.2 and 11.5 are in code added
 earlier in this session** (the broken-link notice and marking).
 
-### 11.1 — High: picking a link after clicking into another card overwrites the first card's text — **confirmed**
+### 11.1 — High: picking a link after clicking into another card overwrites the first card's text — **confirmed** · ✅ FIXED
 
 - Open the link picker from card A, then click into card B's body. The
   picker stays open, now anchored to B. Pick any item. The link lands in A's

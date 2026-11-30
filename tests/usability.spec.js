@@ -3359,6 +3359,41 @@ test('saving an image board to Drive makes a folder, and the bytes go up before 
     expect(calls.findIndex((c) => c.startsWith('uploadBlob'))).toBeLessThan(calls.indexOf('createFile'));
   });
 
+// Save to Drive takes seconds (folders, image uploads). Switching boards
+// meanwhile used to link the board switched TO to this board's new file, with
+// this board's content as its merge base — so its next sync overwrote ours.
+test('switching boards mid "Save to Drive" still links the board that was saved', { tag: '@boards' }, async ({ page }) => {
+  await bootWithFakeDrive(page);
+  const aId = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  // hold createFile until the test has switched boards
+  await page.evaluate(() => {
+    const D = window.__wb_drive, real = D.createFile;
+    window.__release = null;
+    D.createFile = (...args) => new Promise((res) => { window.__release = () => res(real(...args)); });
+  });
+  await page.click('#boardMenuBtn');
+  await page.click('#driveSaveBtn');
+  await expect.poll(() => page.evaluate(() => typeof window.__release)).toBe('function');
+
+  if (await page.locator('#newBoardBtn').isHidden()) await page.click('#boardMenuBtn');
+  await page.click('#newBoardBtn');                     // switch to a new board mid-save
+  const bId = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  expect(bId).not.toBe(aId);
+  await page.evaluate(() => window.__release());
+
+  const entries = () => page.evaluate(() => JSON.parse(localStorage.getItem('whiteboard:library')));
+  await expect.poll(async () => (await entries()).find((b) => b.id === aId).mode).toBe('drive');
+  const lib = await entries();
+  const a = lib.find((b) => b.id === aId), b = lib.find((x) => x.id === bId);
+  expect(a.driveFileId).toBeTruthy();
+  expect(a.syncedLocalVersion).not.toBeUndefined();
+  expect(b.mode).toBe('device');
+  expect(b.driveFileId).toBeUndefined();
+  expect(b.syncedLocalVersion).toBeUndefined();
+  const bases = await page.evaluate(([x, y]) => [!!localStorage.getItem('whiteboard:base:' + x), !!localStorage.getItem('whiteboard:base:' + y)], [aId, bId]);
+  expect(bases).toEqual([true, false]);
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom
