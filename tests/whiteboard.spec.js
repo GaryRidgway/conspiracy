@@ -357,6 +357,27 @@ test('the link button edits a web link: re-target, turn into a node link, or rem
   await expect(body).toHaveText('read this');
 });
 
+test('card links show a hand exactly when a click would follow them', { tag: ['@nav', '@chrome'] }, async ({ page }) => {
+  const card = await makeCardAt(page, 300, 300, { title: 'Src' });
+  const body = card.locator('.card-body');
+  await body.evaluate((b) => {
+    b.innerHTML = 'x <a href="https://a.example">web</a> <a class="node-link" href="#node=q" data-node="q" contenteditable="false">chip</a>';
+  });
+  const cursors = () => body.locator('a').evaluateAll((as) => as.map((a) => getComputedStyle(a).cursor));
+
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await expect.poll(cursors).toEqual(['pointer', 'pointer']);       // not editing: plain click follows
+
+  await body.focus();                                               // start editing the card
+  await expect(body).toBeFocused();
+  await expect.poll(cursors).toEqual(['text', 'text']);             // editing: plain click places the caret
+  await page.keyboard.down('ControlOrMeta');
+  await expect.poll(cursors).toEqual(['pointer', 'pointer']);       // …and ⌘/Ctrl-click follows
+  await page.keyboard.up('ControlOrMeta');
+  await expect.poll(cursors).toEqual(['text', 'text']);
+});
+
 test('iframes get default "Webpage N" titles and are renamable', { tag: '@frames' }, async ({ page }) => {
   await addFrame(page, EMBED_URL);
   await addFrame(page, EMBED_URL);

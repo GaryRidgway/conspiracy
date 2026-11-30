@@ -1620,6 +1620,7 @@ body.docked #settings-wrap { right: calc(var(--dock-w, 420px) + 1rem + 46px); }
   cursor: pointer;
 }
 .setting-row input[type="checkbox"] {
+  cursor: pointer;                   /* UA default is an arrow, inside a row that shows a hand */
   margin-top: 0.15rem;
   accent-color: var(--accent);
   flex: none;
@@ -2194,10 +2195,16 @@ body.zoom-modifier .iframe-node.interactive .iframe-frame { pointer-events: none
   color: var(--accent);
   text-decoration: none;
   border-bottom: 1px solid rgba(255, 198, 41, 0.5);
-  cursor: pointer;
 }
 .card-body a.node-link:hover { background: rgba(255, 198, 41, 0.12); border-radius: 3px; }
 .card-body a[href^="http"] { color: var(--accent); }
+/* The hand shows exactly when a click would follow the link: a plain click
+   on a card that isn't being edited, but only ⌘/Ctrl-click inside the one
+   that is (a plain click there places the caret). JS sets body.link-mod
+   while ⌘/Ctrl is held. */
+.card-body a[href] { cursor: pointer; }
+.card-body:focus a[href] { cursor: text; }
+body.link-mod .card-body:focus a[href] { cursor: pointer; }
 .card-body ul, .card-body ol { padding-left: 1.2rem; margin: 0.2rem 0; }
 .card-body b, .card-body strong { font-weight: 700; color: var(--text); }
 

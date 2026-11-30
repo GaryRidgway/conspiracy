@@ -7147,6 +7147,15 @@
     if (a.dataset.node) return;   // node link whose target was deleted
     if (href && /^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
   }
+  // Track ⌘/Ctrl so the CSS can show a hand over links in the card being
+  // edited only while a click would follow them. Observes, never intercepts:
+  // no preventDefault, so it needs no onCanvas/editing guard. pointermove
+  // catches a modifier pressed while another window had focus.
+  const syncLinkMod = (e) => document.body.classList.toggle('link-mod', e.metaKey || e.ctrlKey);
+  window.addEventListener('keydown', syncLinkMod);
+  window.addEventListener('keyup', syncLinkMod);
+  window.addEventListener('pointermove', syncLinkMod, { passive: true });
+  window.addEventListener('blur', () => document.body.classList.remove('link-mod'));
 
   function saveCardBody(id, bodyEl) {
     const data = board.cards[id];
