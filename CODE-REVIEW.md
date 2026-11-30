@@ -17,7 +17,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 3.1 | ✅ Fixed: a card body could run script when loaded |
 | 11.1 | ✅ Fixed: picking a link after clicking into another card overwrote the first card's text |
 | 5.1 | ✅ Fixed: switching boards during "Save to Drive" linked the wrong board to the Drive file |
-| 5.2 | "Open from Drive" on a board you already have discards local changes, or pushes stale content over Drive |
+| 5.2 | ✅ Fixed: "Open from Drive" on a board you already have discarded local changes, or pushed stale content over Drive |
 | 2.1 | Upgrading a pre-library board deletes it when storage is full |
 | 9.1 | Switching boards while a big board is still loading throws and half-finishes the switch |
 | 10.1 | Escape stops working for the session after reopening the context menu from the keyboard |
@@ -433,7 +433,7 @@ everywhere after the first `await`. This is the same rule the docs give for
 `loadAndShow` / `saveCurrent`. Also consider disabling the board menu while
 linking.
 
-### 5.2 — High: "Open from Drive" on a board you already have discards changes, or pushes over Drive
+### 5.2 — High: "Open from Drive" on a board you already have discards changes, or pushes over Drive · ✅ FIXED
 
 When the picked file is already in the library (`entry` found,
 `app.js:8274`), `openFromDrive` writes Drive's content into that board's local

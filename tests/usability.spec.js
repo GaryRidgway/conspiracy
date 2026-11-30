@@ -3394,6 +3394,70 @@ test('switching boards mid "Save to Drive" still links the board that was saved'
   expect(bases).toEqual([true, false]);
 });
 
+// "Open from Drive" on a board already in the library used to overwrite its
+// cache and mark it in sync. Each side's edits must survive instead.
+async function saveCurrentToDrive(page) {
+  await page.click('#boardMenuBtn');
+  await page.click('#driveSaveBtn');
+  await expect(page.locator('#driveSaveBtn')).toHaveText('Saved to Drive ✓');
+  await page.keyboard.press('Escape');
+  const e = await libEntry(page);
+  await expect.poll(async () => (await libEntry(page)).syncedLocalVersion).not.toBeUndefined();
+  return e.driveFileId;
+}
+const pickInDrive = (page, fileId) => page.evaluate((fid) => {
+  window.__wb_drive.pickFile = async () => ({ id: fid, name: window.__drive.files[fid].name });
+}, fileId);
+const storedCardIds = (page, boardId) => page.evaluate((id) =>
+  Object.keys(JSON.parse(localStorage.getItem('whiteboard:board:' + id)).cards), boardId);
+const driveCardIds = (page, fid) => page.evaluate((f) =>
+  Object.keys(JSON.parse(window.__drive.files[f].json).cards), fid);
+
+test('re-opening the open board from Drive keeps both local and remote edits', { tag: '@boards' }, async ({ page }) => {
+  await bootWithFakeDrive(page);
+  const boardId = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  const fid = await saveCurrentToDrive(page);
+  const local = await (await addCardAt(page, 300, 250)).getAttribute('data-id');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  // another device adds a card on Drive
+  await page.evaluate((f) => {
+    const file = window.__drive.files[f], b = JSON.parse(file.json);
+    b.cards.remote1 = { x: 600, y: 400, title: 'from elsewhere', body: '' };
+    b.version++; file.json = JSON.stringify(b); file.version++;
+  }, fid);
+  await pickInDrive(page, fid);
+  if (await page.locator('#openDriveBtn').isHidden()) await page.click('#boardMenuBtn');
+  await page.click('#openDriveBtn');
+
+  await expect.poll(() => driveCardIds(page, fid)).toEqual(expect.arrayContaining([local, 'remote1']));
+  await expect(page.locator('.node[data-id="remote1"]')).toBeVisible();
+  await expect(page.locator(`.node[data-id="${local}"]`)).toBeVisible();
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await storedCardIds(page, boardId)).toEqual(expect.arrayContaining([local, 'remote1']));
+});
+
+test('opening a non-current library board from Drive keeps its unsynced edits', { tag: '@boards' }, async ({ page }) => {
+  await bootWithFakeDrive(page);
+  const aId = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  const fid = await saveCurrentToDrive(page);
+  const local = await (await addCardAt(page, 300, 250)).getAttribute('data-id');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  // leaving a board doesn't push it (only the 10s tick or tab-hide does)
+  if (await page.locator('#newBoardBtn').isHidden()) await page.click('#boardMenuBtn');
+  await page.click('#newBoardBtn');
+  expect(await page.evaluate(() => localStorage.getItem('whiteboard:current'))).not.toBe(aId);
+  expect(await driveCardIds(page, fid)).not.toContain(local);
+
+  await pickInDrive(page, fid);
+  if (await page.locator('#openDriveBtn').isHidden()) await page.click('#boardMenuBtn');
+  await page.click('#openDriveBtn');
+
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('whiteboard:current'))).toBe(aId);
+  await expect(page.locator(`.node[data-id="${local}"]`)).toBeVisible();
+  await expect.poll(() => driveCardIds(page, fid)).toContain(local);
+  expect(await storedCardIds(page, aId)).toContain(local);
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom

@@ -8319,6 +8319,7 @@
       if (schemaTooNew(content)) { setDriveState('error', SCHEMA_BLOCK_TEXT); return; }
       const lib = loadLibrary();
       let entry = lib.find((b) => b.driveFileId === picked.id);
+      const existing = !!entry;
       let id;
       if (entry) {
         id = entry.id;
@@ -8334,6 +8335,18 @@
       const found = await findBoardFolder(await DRIVE.getParents(picked.id).catch(() => []));
       if (found.status === 'found') { entry.driveFolderId = found.folderId; entry.driveAssetsFolderId = found.assetsId; }
       saveLibrary(lib);
+      if (existing) {
+        // Already ours: its cache may hold edits Drive hasn't seen, and its
+        // watermarks say how far each side has moved. Overwriting them here
+        // lost those edits — and for the open board, saveCurrent() then wrote
+        // the stale view back under "in sync" watermarks, so the next tick
+        // pushed it over Drive. The normal reconcile already picks pull, push
+        // or merge correctly, so just go there and let it run.
+        if (id === currentBoardId) reconcileDriveBoard(id);
+        else { saveCurrent(); loadAndShow(id); }   // loadAndShow reconciles
+        updateDriveUI();
+        return;
+      }
       saveBoardContent(id, content);     // cache the just-fetched Drive content locally
       setDriveSyncMeta(id, content.version, meta.version);   // we are now in sync with Drive
       saveBase(id, content);             // fetched state is the merge base
