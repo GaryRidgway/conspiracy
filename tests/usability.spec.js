@@ -3990,6 +3990,49 @@ test('reopening the context menu from the keyboard leaves Escape working', { tag
   await expect(page.locator('#clear-modal')).toBeHidden();
 });
 
+// Board shortcuts checked only "not in a text field", so with focus on a
+// dialog's button they acted on the board behind it.
+test('board shortcuts do nothing behind an open dialog', { tag: ['@a11y', '@chrome'] }, async ({ page }) => {
+  const card = await addCardAt(page, 450, 320);
+  const id = await card.getAttribute('data-id');
+  await card.locator('.card-header').click();
+  await expect(card).toHaveClass(/selected/);
+  await page.click('#clearBoard');
+  await expect(page.locator('#clear-modal')).toBeVisible();
+  await page.locator('#clear-cancel').focus();
+  const node = page.locator(`.node[data-id="${id}"]`);
+  await page.keyboard.press('Backspace');
+  await expect(node).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+z');      // would undo the card's creation
+  await expect(node).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(node).toHaveCount(1);
+  await expect(page.locator('#clear-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(node).toHaveCount(1);
+});
+
+test('Delete with focus in the context menu does not delete the node', { tag: ['@a11y', '@chrome'] }, async ({ page }) => {
+  const card = await addCardAt(page, 450, 320);
+  const id = await card.getAttribute('data-id');
+  await page.mouse.click(60, 180);        // focus the canvas
+  await page.keyboard.press('Tab');       // select the card
+  await expect(card).toHaveClass(/selected/);
+  await page.keyboard.press('m');
+  expect(await page.evaluate(() => !!document.activeElement.closest('#context-menu'))).toBe(true);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator(`.node[data-id="${id}"]`)).toHaveCount(1);
+});
+
+test('undo still works right after clicking a toolbar button', { tag: ['@undo', '@chrome'] }, async ({ page }) => {
+  await page.click('#addCard');
+  await expect(page.locator('.node.card')).toHaveCount(1);
+  await page.locator('#addCard').focus();   // Chrome leaves focus on the clicked button
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.node.card')).toHaveCount(0);
+});
+
 // Context-menu actions (color, pin, dock, copy id, …) were right-click only,
 // and nodes hold virtual selection — no DOM focus — so the browser's own menu
 // key had nothing to target. M (also Shift+F10 / the Menu key) now opens the

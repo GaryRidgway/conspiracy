@@ -23,7 +23,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 10.1 | ✅ Fixed: Escape stopped working for the session after reopening the context menu from the keyboard |
 | 4.1 | ✅ Fixed: boards with more than 1,000 images re-uploaded images on every sync |
 | 8.1 | ✅ Fixed: an embed whose URL isn't text stopped startup partway (and blocked sync repair) |
-| 10.2 | Shortcuts act on the board behind an open dialog (e.g. Backspace deletes a node) |
+| 10.2 | ✅ Fixed: shortcuts acted on the board behind an open dialog (e.g. Backspace deleted a node) |
 | 1.1 | An old tab can relabel a newer board as old, defeating the schema guard |
 
 Two findings, 11.2 and 11.5, are in code added earlier in this session.
@@ -936,7 +936,7 @@ Playwright.
 (`if (ctxDispose) { ctxDispose(); ctxDispose = null; }`, or call
 `closeContextMenu()` first).
 
-### 10.2 — Medium: board shortcuts act on the board behind an open modal, and from any toolbar button — **confirmed**
+### 10.2 — Medium: board shortcuts act on the board behind an open modal, and from any toolbar button — **confirmed** · ✅ FIXED (dialogs and the context menu; toolbar focus deliberately still allows them)
 
 - The board shortcuts check only `!editing`, never `onCanvas` or "is a modal
   open":

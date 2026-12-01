@@ -6931,9 +6931,17 @@
       const open = MODALS.find((m) => !m.el.classList.contains('hidden'));
       if (open) { e.preventDefault(); open.close(); return; }
     }
+    // A blocking dialog owns the keyboard: with focus on one of its buttons,
+    // Backspace/⌘Z/⌘X… used to act on the board behind it — even delete the
+    // very button the button-link dialog was editing. (The help/settings
+    // panels and board menu are in MODALS too, but don't block the board.)
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;
     const ae = document.activeElement;
     const editing = ae && (ae.isContentEditable ||
       ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+    // Focus inside the context menu: its own handler owns the keys, so board
+    // shortcuts mustn't also fire (Delete on a focused item deleted the node).
+    const boardKeys = !editing && !(ae && ae.closest && ae.closest('#context-menu'));
     // Focus on the bare page = "the canvas". Focus anywhere else (toolbar,
     // palette, a modal…) means keys should keep their native meaning there —
     // Tab must traverse the chrome, Enter must press the focused button.
@@ -6976,38 +6984,38 @@
 
     // Undo / redo — only at the board level when NOT editing text (otherwise
     // let the browser handle native text undo inside the field).
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) redo(); else undo();
       return;
     }
-    if (!editing && e.ctrlKey && e.key.toLowerCase() === 'y') {  // Windows redo
+    if (boardKeys && e.ctrlKey && e.key.toLowerCase() === 'y') {  // Windows redo
       e.preventDefault();
       redo();
       return;
     }
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && selectedNodes.size) {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && selectedNodes.size) {
       e.preventDefault();        // (also stops the browser's bookmark dialog)
       duplicateSelection();
       return;
     }
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
       selectAllNodes();
       return;
     }
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && selectedNodes.size) {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && selectedNodes.size) {
       e.preventDefault();
       copySelection();
       return;
     }
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x' && selectedNodes.size) {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x' && selectedNodes.size) {
       e.preventDefault();
       copySelection();
       deleteNodes([...selectedNodes], { ask: false });
       return;
     }
-    if (!editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboard) {
+    if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboard) {
       e.preventDefault();
       const drop = pointerDropWorld();          // land it under the cursor
       pasteClipboard(drop, drop && { intoDock: drop.intoDock });
@@ -7016,21 +7024,21 @@
 
     // ? toggles the shortcuts panel (Shift+/ on most layouts) — anywhere but
     // inside a text field, where it must stay a typable character.
-    if (!editing && e.key === '?') {
+    if (boardKeys && e.key === '?') {
       e.preventDefault();
       setHelpOpen(!helpOpen());
       return;
     }
     // Shift+1 — zoom to fit all content (mirrors the Fit button). "1" reports
     // as "!" with Shift on most layouts, so accept either.
-    if (!editing && e.shiftKey && (e.key === '1' || e.key === '!')) {
+    if (boardKeys && e.shiftKey && (e.key === '1' || e.key === '!')) {
       e.preventDefault();
       fitToContent();
       return;
     }
     // Shift+2 — fit the selection, the same pairing Figma uses next to its
     // fit-everything. "2" reports as "@" with Shift on most layouts.
-    if (!editing && e.shiftKey && (e.key === '2' || e.key === '@')) {
+    if (boardKeys && e.shiftKey && (e.key === '2' || e.key === '@')) {
       e.preventDefault();
       fitToSelection();
       return;
@@ -7106,7 +7114,7 @@
       openMenuForSelection();
       return;
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !editing && (selectedNodes.size || selectedConn)) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && boardKeys && (selectedNodes.size || selectedConn)) {
       e.preventDefault();
       if (selectedConn) deleteConnection(selectedConn);
       if (selectedNodes.size) deleteNodes([...selectedNodes]);
