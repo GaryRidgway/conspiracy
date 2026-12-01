@@ -3408,7 +3408,7 @@ async function bootWithFakeDrive(page, { files = [], entry = null, failUploads =
         return put({ name, folder: true, parents: parent ? [parent] : [] });
       };
       drive.renameFolder = async (id, name) => { D.files[id].name = name; return { id, name }; };
-      drive.listChildren = async (p) => kidsOf(p).map((f) => ({ id: f.id, name: f.name }));
+      drive.listChildren = async (p) => { D.calls.push('listChildren'); return kidsOf(p).map((f) => ({ id: f.id, name: f.name })); };
       drive.getParents = async (id) => (D.files[id].parents || []).slice();
       drive.moveFile = async (id, add, remove) => {
         const f = D.files[id];
@@ -3897,6 +3897,36 @@ test('one image that won\'t upload doesn\'t block the images after it', { tag: '
   });
   await expect.poll(async () => (await driveTree(page)).some((f) => f.name.startsWith('a_upgood001')), { timeout: 15000 }).toBe(true);
   expect((await driveCalls(page)).some((c) => c.startsWith('uploadBlob:a_upbad0001'))).toBe(true);   // it was tried
+});
+
+// An image no device ever uploaded used to re-list the assets folder on every
+// sync, forever. One listing per board version is enough.
+test('an image missing from Drive isn\'t looked for again until the board changes', { tag: '@boards' }, async ({ page }) => {
+  const content = await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const c = JSON.parse(localStorage.getItem(key));
+    c.cards.c_lost = { x: 120, y: 140, title: '', body: '<img data-asset="a_never00001" width="4" height="3">' };
+    c.version++;
+    localStorage.setItem(key, JSON.stringify(c));
+    return c;
+  });
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'fold1', name: 'Board', folder: true, parents: [] },
+      { id: 'asst1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'json1', name: 'Board.whiteboard.json', json: JSON.stringify(content), parents: ['fold1'] },
+    ],
+    entry: { mode: 'drive', driveFileId: 'json1', driveFolderId: 'fold1', driveAssetsFolderId: 'asst1',
+             syncedLocalVersion: content.version, driveVersion: '1' },
+  });
+  const lists = async () => (await driveCalls(page)).filter((c) => c === 'listChildren').length;
+  await expect.poll(lists).toBeGreaterThan(0);
+  const first = await lists();
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));   // flushes → a reconcile
+    await page.waitForTimeout(150);
+  }
+  expect(await lists()).toBe(first);
 });
 
 // Opening a board another device created must ADOPT its folder. Creating a

@@ -9036,6 +9036,7 @@
   }
 
   // Asset id → Drive file id for everything in the board's assets folder.
+  const absentRemote = new Map();   // assets folder id → { version, ids } a listing showed missing
   async function driveAssetIndex(layout) {
     const out = new Map();
     for (const f of await DRIVE.listChildren(layout.assetsId)) {
@@ -9082,7 +9083,17 @@
     const here = new Set(await ASSETS.ids());
     const missing = [...want].filter((a) => !here.has(a));
     if (!missing.length) return;               // nothing to fetch: still no listing
+    // An image no device ever uploaded (its only copy is on a device that's
+    // gone) used to re-list the whole assets folder every tick, forever. Once a
+    // listing has shown these exact ids absent, don't ask again until the board
+    // changes: a device that uploads them pushes the board with them, which
+    // changes the version this is keyed on.
+    const known = absentRemote.get(layout.assetsId);
+    if (known && known.version === content.version && missing.every((a) => known.ids.has(a))) return;
     const remote = await driveAssetIndex(layout);
+    const absent = missing.filter((a) => !remote.has(a));
+    if (absent.length) absentRemote.set(layout.assetsId, { version: content.version, ids: new Set(absent) });
+    else absentRemote.delete(layout.assetsId);
     let got = 0;
     for (const aid of missing) {
       const fileId = remote.get(aid);

@@ -485,7 +485,7 @@ structure for uploads.
 **Fix:** catch per asset inside the loop, log it, and continue. Optionally
 skip an asset after N consecutive failures.
 
-### 5.5 — Low: a referenced image that never reached Drive lists the folder every 10 seconds
+### 5.5 — Low: a referenced image that never reached Drive lists the folder every 10 seconds · ✅ FIXED
 
 If a board references an image that no device ever uploaded (it lives only on
 a device that's gone, or its upload failed), the in-sync branch calls
