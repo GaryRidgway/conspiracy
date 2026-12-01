@@ -1,14 +1,15 @@
 # Code review — section by section
 
 A read-only audit of `app.js`, one section (or a few related sections) at a
-time. No code has been changed for any finding below. Severity: **High** can
+time. Fixed findings are marked ✅ FIXED. Severity: **High** can
 lose or corrupt data, **Medium** is a real bug with a narrower trigger, **Low**
 is minor or cosmetic.
 
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
+Medium-High, 24 Medium and 35 Low. All 11 "fix first" items below
+are fixed.
 
 **Fix first** (data loss, security, or the app wedging):
 
