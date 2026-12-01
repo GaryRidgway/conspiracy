@@ -439,6 +439,26 @@ test('shift-click toggles a node in the selection', { tag: '@select' }, async ({
   await expect(page.locator('.node.card.selected')).toHaveCount(1);
 });
 
+// Shift-clicking a header removes just that node. The drag that the header
+// press also starts used to see it unselected and re-select it alone,
+// collapsing the rest — which two cards can't show (1 left either way).
+test('shift-click on a header removes only that node from a selection', { tag: '@select' }, async ({ page }) => {
+  const a = await addCardAt(page, 260, 300);
+  const b = await addCardAt(page, 520, 300);
+  const c = await addCardAt(page, 780, 300);
+  const ids = await Promise.all([a, b, c].map((n) => n.getAttribute('data-id')));
+  await page.mouse.click(60, 180);
+  await drag(page, { x: 150, y: 200 }, { x: 1000, y: 560 });   // select all three
+  await expect(page.locator('.node.card.selected')).toHaveCount(3);
+  const hb = await page.locator(`.node[data-id="${ids[1]}"] .card-header`).boundingBox();
+  await page.keyboard.down('Shift');
+  await page.mouse.click(hb.x + hb.width * 0.5, hb.y + hb.height / 2);
+  await page.keyboard.up('Shift');
+  await expect(page.locator(`.node[data-id="${ids[0]}"]`)).toHaveClass(/\bselected\b/);
+  await expect(page.locator(`.node[data-id="${ids[2]}"]`)).toHaveClass(/\bselected\b/);
+  await expect(page.locator(`.node[data-id="${ids[1]}"]`)).not.toHaveClass(/\bselected\b/);
+});
+
 // Duplicate (Miro/FigJam: ⌘/Ctrl+D).
 test('duplicate a node with Cmd/Ctrl+D', { tag: '@select' }, async ({ page }) => {
   const node = await addCardAt(page, 450, 350);

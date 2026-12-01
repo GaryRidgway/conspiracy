@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 31 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 32 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -580,7 +580,7 @@ owners. Apply the dock exclusions **after** expanding. Same in
 `!labelEl.isConnected`, and guard each kind's `onCommit`/`onInput` with
 `if (!board.cards[id]) return;`.
 
-### 6.3 — Medium: Shift-clicking a selected card's header to remove it from the selection selects only that card — **confirmed**
+### 6.3 — Medium: Shift-clicking a selected card's header to remove it from the selection selects only that card — **confirmed** · ✅ FIXED
 
 - With several nodes selected, Shift-clicking one on its drag handle (card
   header, frame tab) should drop it from the selection. Instead the selection

@@ -1743,8 +1743,13 @@
     if (ae && ae.blur && (ae.tagName === 'IFRAME' || ae.isContentEditable ||
         ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
     // selection was set by the node's capture-phase pointerdown; if this node
-    // isn't in the selection (edge case), fall back to selecting just it.
-    if (!selectedNodes.has(id)) selectNode(id);
+    // isn't in the selection (edge case), fall back to selecting just it —
+    // unless Shift is held: then that handler just toggled it OUT, and
+    // re-selecting it alone would collapse the rest of the selection.
+    if (!selectedNodes.has(id)) {
+      if (e.shiftKey) return;
+      selectNode(id);
+    }
 
     // move every selected node together — and a frame set to move its
     // contents also carries whatever sits fully inside it right now
