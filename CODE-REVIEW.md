@@ -141,7 +141,7 @@ written. The board is gone, and the user sees an empty "My board".
 `saveBoardContent` returns true. If it fails, leave the old key in place and
 open it read-only, or show the storage notice. Don't start fresh over it.
 
-### 2.2 — Medium: an unreadable saved board is replaced by a blank one, then overwritten
+### 2.2 — Medium: an unreadable saved board is replaced by a blank one, then overwritten · ✅ FIXED
 
 `loadBoardContent` (`app.js:890`) catches a JSON parse failure and returns
 `blankBoard()`. Nothing keeps the raw text. The first edit on that empty board

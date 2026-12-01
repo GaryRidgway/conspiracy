@@ -582,6 +582,7 @@ every toggle.
 | `whiteboard:viewport:<id>` | this device's pan/zoom for that board |
 | `whiteboard:settings` | per-device preferences (`flyTo`, …) — never synced, never merged, never board content |
 | `whiteboard:base:<id>` | merge base: content as of the last successful sync |
+| `whiteboard:corrupt:<id>` | the raw text of a board that failed to parse, kept for recovery (`quarantineUnreadable`); the boot GC counts its image refs, and deleting the board removes it |
 | `whiteboard:drive:opted` | '1' after a real Drive connect (gates silent reconnect) |
 | `whiteboard` | legacy single-board key; migrated by `ensureLibrary()` |
 

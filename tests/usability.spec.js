@@ -1195,6 +1195,66 @@ test('the boot GC reaps unreferenced assets and keeps referenced ones', { tag: '
   expect(await assetExists(page, 'a_inabody01')).toBe(true);
 });
 
+// An unreadable board used to open blank, and the first edit saved over the
+// original. Its bytes must survive somewhere, and the user must be told.
+const UNREADABLE = '{"schema":1,"cards":{"c1":{"title":"lost?","body":"<img data-asset=\\"a_incorrupt1\\">"';
+const seedUnreadable = (page) => page.evaluate((raw) => {
+  localStorage.setItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'), raw);
+}, UNREADABLE);
+const boardRaw = (page) => page.evaluate(() => localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current')));
+
+test('an unreadable board keeps a recovery copy and says so', { tag: '@boards' }, async ({ page }) => {
+  await seedUnreadable(page);
+  const id = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  await page.reload();
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t be read/);
+  await expect(page.locator('#storage-notice .notice-show')).toHaveText('Download it');
+  await addCardAt(page, 400, 300);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(JSON.parse(await boardRaw(page)).cards).toBeTruthy();   // the blank board saves normally
+  expect(await page.evaluate((k) => localStorage.getItem(k), 'whiteboard:corrupt:' + id)).toBe(UNREADABLE);
+});
+
+test('an unreadable board with no room for a copy is never overwritten', { tag: '@boards' }, async ({ page }) => {
+  await seedUnreadable(page);
+  await page.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (String(k).startsWith('whiteboard:corrupt:')) throw new DOMException('full', 'QuotaExceededError');
+      return real.call(this, k, v);
+    };
+  });
+  await page.reload();
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/won’t be saved/);
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);          // past the 400ms save debounce
+  expect(await boardRaw(page)).toBe(UNREADABLE);
+});
+
+test('the boot GC keeps images a recovery copy refers to', { tag: '@boards' }, async ({ page }) => {
+  await page.evaluate((raw) => localStorage.setItem('whiteboard:corrupt:b_gone', raw), UNREADABLE);
+  await page.evaluate(() => new Promise((res, rej) => {
+    const req = indexedDB.open('whiteboard', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+    };
+    req.onsuccess = () => {
+      const t = req.result.transaction('assets', 'readwrite');
+      const s = t.objectStore('assets');
+      for (const id of ['a_orphan02', 'a_incorrupt1']) s.put({ id, blob: new Blob(['x'], { type: 'image/png' }), w: 4, h: 3, added: 0 });
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    };
+    req.onerror = () => rej(req.error);
+  }));
+  await page.reload();
+  await expect.poll(() => assetExists(page, 'a_orphan02'), { timeout: 15000 }).toBe(false);
+  expect(await assetExists(page, 'a_incorrupt1')).toBe(true);
+});
+
 // The bytes can be absent legitimately — a Drive board opened on a second
 // device before its assets arrive, or an evicted store. That has to read as a
 // placeholder holding the image's box, not as a collapsed empty card.
@@ -3489,6 +3549,25 @@ test('listing a Drive folder follows every page', { tag: '@boards' }, async ({ p
   expect(urls.length).toBe(2);
   expect(urls[0]).toContain('nextPageToken');
   expect(urls[1]).toContain('pageToken=p2');
+});
+
+// An unreadable Drive board opens blank; with its watermarks intact that blank
+// read as a local edit and the next sync pushed it over Drive.
+test('an unreadable Drive board is restored from Drive, not pushed over it', { tag: '@boards' }, async ({ page }) => {
+  const content = { schema: 1, version: 5, cards: { kept: { x: 200, y: 200, title: 'on Drive', body: '' } }, iframes: {}, connections: {} };
+  await page.evaluate(() => localStorage.setItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'), '{"cards":'));
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'root1', name: 'My Drive', folder: true, parents: [] },
+      { id: 'fold1', name: 'B', folder: true, parents: ['root1'] },
+      { id: 'as1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'file1', name: 'B.whiteboard.json', json: JSON.stringify(content), parents: ['fold1'] },
+    ],
+    entry: { mode: 'drive', driveFileId: 'file1', driveFolderId: 'fold1', driveAssetsFolderId: 'as1', syncedLocalVersion: 5, driveVersion: '1' },
+  });
+  await expect(page.locator('.node[data-id="kept"]')).toBeVisible();
+  expect(await driveCalls(page)).not.toContain('updateFile');
+  expect(JSON.parse(await page.evaluate(() => window.__drive.files.file1.json)).cards.kept).toBeTruthy();
 });
 
 // A board saved before the folder layout is a bare file. Opening it moves that

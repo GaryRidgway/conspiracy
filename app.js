@@ -456,7 +456,9 @@
     const out = new Set();
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (!k || !(k.startsWith('whiteboard:board:') || k.startsWith('whiteboard:base:'))) continue;
+      // recovery copies count: reaping their images would make recovery pointless
+      if (!k || !(k.startsWith('whiteboard:board:') || k.startsWith('whiteboard:base:') ||
+                  k.startsWith('whiteboard:corrupt:'))) continue;
       for (const id of assetIdsIn(localStorage.getItem(k))) out.add(id);
     }
     return out;
@@ -913,18 +915,54 @@
   const SCHEMA_BLOCK_TEXT = 'Drive: app out of date — reload';
 
   function loadBoardContent(id) {
-    let b;
+    let b, raw = null;
     try {
-      const raw = localStorage.getItem(boardKey(id));
+      raw = localStorage.getItem(boardKey(id));
       b = raw ? normalizeBoard(JSON.parse(raw)) : blankBoard();
     } catch (e) {
       console.warn('Could not parse saved board, starting fresh.', e);
       b = blankBoard();
+      if (raw != null) quarantineUnreadable(id, raw);
     }
     // Viewport comes from the local per-device key; fall back to any value
     // embedded in legacy content (migrated out on the next save).
     b.viewport = loadViewport(id, b.viewport);
     return b;
+  }
+  // An unreadable board used to open blank and be overwritten by the first
+  // edit, silently destroying bytes a person could still have recovered. Keep
+  // them under a recovery key first; if even that won't fit, refuse to write
+  // the board at all until reload. Either way, say so on screen.
+  const corruptKey = (id) => 'whiteboard:corrupt:' + id;
+  const unreadableBoards = new Set();       // ids whose original couldn't be kept: never write them
+  const unreadableNoticed = new Set();
+  function quarantineUnreadable(id, raw) {
+    let kept = false;
+    try { kept = localStorage.getItem(corruptKey(id)) === raw || writeKey(corruptKey(id), raw); } catch (e) { /* kept stays false */ }
+    if (!kept) unreadableBoards.add(id);
+    // A Drive board's real content is still on Drive. With its watermarks in
+    // place the blank board reads as a LOCAL edit and the next sync pushes it
+    // over Drive; cleared, the next sync sees "Drive is newer" and pulls.
+    const lib = loadLibrary();
+    const e = lib.find((x) => x.id === id);
+    if (e && e.mode === 'drive' && (e.syncedLocalVersion != null || e.driveVersion != null)) {
+      delete e.syncedLocalVersion; delete e.driveVersion;
+      saveLibrary(lib);
+    }
+    if (unreadableNoticed.has(id)) return;
+    unreadableNoticed.add(id);
+    const onDrive = e && e.mode === 'drive';
+    showStorageNotice('This board’s saved data couldn’t be read, so it opened empty. ' +
+      (kept ? 'The original was kept. ' : 'Storage is too full to keep a copy, so changes here won’t be saved until you reload. ') +
+      (onDrive ? 'It will be restored from Drive. ' : ''),
+      { label: 'Download it', run: () => downloadText(raw, 'unreadable-board-' + id + '.txt') });
+  }
+  function downloadText(text, name) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
   }
   // Viewport (pan/zoom) is a per-DEVICE view preference, NOT board content: it's
   // stored under its own local key, never written to Drive, and never bumps the
@@ -1089,7 +1127,7 @@
   // our misreading) and stop syncing it, until a reload loads the newer build.
   let staleSchemaBoard = null;
   function saveBoardContent(id, b, pre) {
-    if (id === staleSchemaBoard) return false;
+    if (id === staleSchemaBoard || unreadableBoards.has(id)) return false;
     const raw = pre != null ? pre : JSON.stringify(contentForStore(b));
     const ok = writeKey(boardKey(id), raw);
     if (ok && id === currentBoardId) diskState = raw;
@@ -9389,6 +9427,7 @@
     lib.splice(idx, 1);
     saveLibrary(lib);
     localStorage.removeItem(boardKey(id));   // device board: content is gone
+    localStorage.removeItem(corruptKey(id)); // a deliberate delete drops its recovery copy too
     clearBase(id);                           // drop any merge base too
     clearViewport(id);                       // …and this device's view/dock arrangement
     if (id !== currentBoardId) { renderBoardMenu(); return; }
