@@ -9142,10 +9142,24 @@
       applyPulledBoard(id, remoteContent, meta.version);
       await pullDriveAssets(layout, remoteContent).catch(assetSyncFailed);
     } else if (choice === 'local') {
-      await pushDriveAssets(layout, localBoard).catch(assetSyncFailed);
-      const res = await DRIVE.updateFile(entry.driveFileId, contentForStore(localBoard));
-      saveBase(id, localBoard);
-      setDriveSyncMeta(id, localVersion, res.version);
+      // The prompt can sit open for minutes. Push a snapshot taken NOW, through
+      // the version check every other write uses: a plain update here erased
+      // whatever another device pushed meanwhile.
+      const live = isCurrent ? board : loadBoardContent(id);
+      const snap = JSON.parse(JSON.stringify(contentForStore(live)));
+      await pushDriveAssets(layout, snap).catch(assetSyncFailed);
+      const g = await guardedUpdate(entry, snap, meta.version);
+      if (g.stale) {
+        // Drive moved while the user chose. What they were shown becomes the
+        // base, so the retry MERGES: this device still wins everything they
+        // were asked about, and the newer remote edits survive instead of
+        // being overwritten unseen (or the same prompt opening twice).
+        saveBase(id, remoteContent);
+        return 'retry';
+      }
+      saveBase(id, snap);
+      // the snapshot's version: typing during the write reads as a pending edit
+      setDriveSyncMeta(id, snap.version, g.res.version);
     }                                                // 'cancel' → leave both as-is
     updateDriveUI();
     return 'done';

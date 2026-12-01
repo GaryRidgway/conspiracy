@@ -459,7 +459,7 @@ Just `openBoard(entry.id)` (or `loadAndShow` if it isn't current) and let
 `reconcileDriveBoard` resolve it through the normal pull/push/merge branches.
 That path already handles both sides changing.
 
-### 5.3 — Medium: "Keep this device" in the first-sync conflict prompt overwrites Drive blindly
+### 5.3 — Medium: "Keep this device" in the first-sync conflict prompt overwrites Drive blindly · ✅ FIXED
 
 The no-base branch (`app.js:8920`) waits for the user's choice in a modal,
 which can stay open for minutes, then writes with a plain `DRIVE.updateFile`.

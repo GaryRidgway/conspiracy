@@ -3668,6 +3668,43 @@ test('a token Drive rejects is dropped, and the app asks to reconnect', { tag: '
   expect(calls).toBe(1);                    // stopped at the first rejection
 });
 
+// With no merge base, a divergence asks which copy to keep — and the prompt can
+// sit open for minutes. "Keep this device" used to push blind, erasing whatever
+// another device saved meanwhile.
+test('"Keep this device" keeps edits Drive received while the prompt was open', { tag: '@boards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem(key));
+    b.cards.mine = { x: 100, y: 100, title: 'mine', body: '' };
+    b.version = 4;
+    localStorage.setItem(key, JSON.stringify(b));
+  });
+  const remote = { schema: 1, version: 2, cards: { theirs: { x: 400, y: 100, title: 'theirs', body: '' } }, iframes: {}, connections: {} };
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'root1', name: 'My Drive', folder: true, parents: [] },
+      { id: 'fold1', name: 'B', folder: true, parents: ['root1'] },
+      { id: 'as1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'file1', name: 'B.whiteboard.json', json: JSON.stringify(remote), parents: ['fold1'] },
+    ],
+    entry: { mode: 'drive', driveFileId: 'file1', driveFolderId: 'fold1', driveAssetsFolderId: 'as1', syncedLocalVersion: 3, driveVersion: '0' },
+  });
+  await expect(page.locator('#conflict-modal')).toBeVisible();
+  // another device saves while the user is deciding
+  await page.evaluate(() => {
+    const f = window.__drive.files.file1, b = JSON.parse(f.json);
+    b.cards.later = { x: 700, y: 100, title: 'later', body: '' };
+    b.version++; f.json = JSON.stringify(b); f.version++;
+  });
+  await page.click('#conflict-keep-local');
+  await expect(page.locator('#conflict-modal')).toBeHidden();
+
+  const driveCards = () => page.evaluate(() => Object.keys(JSON.parse(window.__drive.files.file1.json).cards).sort());
+  await expect.poll(driveCards).toEqual(['later', 'mine']);   // kept over what was shown, newer edit kept too
+  await expect(page.locator('.node[data-id="later"]')).toBeVisible();
+  await expect(page.locator('.node[data-id="theirs"]')).toHaveCount(0);
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom
