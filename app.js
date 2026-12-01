@@ -9006,8 +9006,17 @@
       if (remote.has(aid)) continue;
       const rec = await ASSETS.get(aid);
       if (!rec || !rec.blob) continue;          // referenced, but not on this device
-      await DRIVE.uploadBlob(assetFileName(rec), rec.blob, layout.assetsId);
+      try { await DRIVE.uploadBlob(assetFileName(rec), rec.blob, layout.assetsId); }
+      catch (err) { assetFailed(err, aid); }    // one bad image mustn't strand the rest
     }
+  }
+  // Per-image failures are logged and skipped (the next sync retries them): the
+  // same set comes up in the same order every tick, so one file that always
+  // fails used to block every image after it, for good. A rejected sign-in is
+  // the exception — every remaining call would fail too, each re-asking auth.
+  function assetFailed(err, aid) {
+    if (err && err.authRejected) throw err;
+    console.error('Drive asset sync failed for', aid, err);
   }
 
   // Fetch every referenced asset this device lacks. Runs AFTER the content is
@@ -9027,8 +9036,8 @@
       if (!fileId) continue;                   // not uploaded yet; a later tick retries
       // Intrinsic size isn't stored remotely — the card body's width/height
       // attributes already carry it, which is all the layout needs.
-      await ASSETS.store(aid, await DRIVE.getBlob(fileId), 0, 0);
-      got++;
+      try { await ASSETS.store(aid, await DRIVE.getBlob(fileId), 0, 0); got++; }
+      catch (err) { assetFailed(err, aid); }
     }
     // The URL cache held a null for each of these and store() replaced it, so a
     // re-hydrate turns the placeholders into images — no re-render needed.

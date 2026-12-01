@@ -3376,8 +3376,8 @@ test('settings reports board text and picture storage separately', { tag: '@chro
 // test seam) and boot with a cached token, which is exactly the path a reload
 // inside the token's hour takes. Nothing loads Google's scripts, so no request
 // leaves the machine and the network-clean guarantee holds.
-async function bootWithFakeDrive(page, { files = [], entry = null } = {}) {
-  await page.addInitScript(([seedFiles, seedEntry]) => {
+async function bootWithFakeDrive(page, { files = [], entry = null, failUploads = [] } = {}) {
+  await page.addInitScript(([seedFiles, seedEntry, failNames]) => {
     // A live session without GIS: the app restores this token at startup.
     sessionStorage.setItem('whiteboard:drive:tok', JSON.stringify({ t: 'stub-token', e: Date.now() + 3600e3 }));
     localStorage.setItem('whiteboard:drive:opted', '1');
@@ -3437,9 +3437,13 @@ async function bootWithFakeDrive(page, { files = [], entry = null } = {}) {
       drive.getFile = async (id) => JSON.parse(D.files[id].json);
       drive.uploadBlob = async (name, blob, parent) => {
         D.calls.push('uploadBlob:' + name);
+        if (failNames.some((n) => name.startsWith(n))) throw new Error('fake upload failure');
         return put({ name, blob, parents: parent ? [parent] : [] });
       };
-      drive.getBlob = async (id) => D.files[id].blob;
+      drive.getBlob = async (id) => {
+        if (D.files[id].fail) throw new Error('fake download failure');
+        return D.files[id].blob;
+      };
     };
     // The app assigns __wb_drive as it boots; patch it the moment it appears,
     // so boot's own first reconcile already runs against the fake.
@@ -3449,7 +3453,7 @@ async function bootWithFakeDrive(page, { files = [], entry = null } = {}) {
       get: () => real,
       set: (v) => { real = v; install(v); },
     });
-  }, [files, entry]);
+  }, [files, entry, failUploads]);
   await page.reload();
 }
 // The fake's file tree, minus the blobs (which don't serialize).
@@ -3777,6 +3781,80 @@ test('an image referenced by a synced board downloads from the assets folder',
     // and it's in the local store now, so a later load needs no network at all
     expect(await assetExists(page, 'a_remote0001')).toBe(true);
   });
+
+// One image that always fails used to throw out of the loop, so every image
+// after it in the (stable) order never synced, tick after tick.
+const tinyPng = (page) => page.evaluate(() => {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 3;
+  return c.toDataURL('image/png').split(',')[1];
+});
+test('one image that won\'t download doesn\'t block the images after it', { tag: '@boards' }, async ({ page }) => {
+  const png = await tinyPng(page);
+  const content = await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const c = JSON.parse(localStorage.getItem(key));
+    c.cards.c_bad = { x: 120, y: 140, title: '', body: '<img data-asset="a_bad000001" width="4" height="3">' };
+    c.cards.c_good = { x: 420, y: 140, title: '', body: '<img data-asset="a_good00001" width="4" height="3">' };
+    c.version++;
+    localStorage.setItem(key, JSON.stringify(c));
+    return c;
+  });
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'fold1', name: 'Board', folder: true, parents: [] },
+      { id: 'asst1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'json1', name: 'Board.whiteboard.json', json: JSON.stringify(content), parents: ['fold1'] },
+      { id: 'imgBad', name: 'a_bad000001.png', parents: ['asst1'], blobBase64: png, fail: true },
+      { id: 'imgGood', name: 'a_good00001.png', parents: ['asst1'], blobBase64: png },
+    ],
+    entry: { mode: 'drive', driveFileId: 'json1', driveFolderId: 'fold1', driveAssetsFolderId: 'asst1',
+             syncedLocalVersion: content.version, driveVersion: '1' },
+  });
+  await expect.poll(() => assetExists(page, 'a_good00001'), { timeout: 15000 }).toBe(true);
+  expect(await assetExists(page, 'a_bad000001')).toBe(false);
+});
+
+test('one image that won\'t upload doesn\'t block the images after it', { tag: '@boards' }, async ({ page }) => {
+  await page.evaluate(() => new Promise((res, rej) => {
+    const req = indexedDB.open('whiteboard', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+    };
+    req.onsuccess = () => {
+      const t = req.result.transaction('assets', 'readwrite');
+      for (const id of ['a_upbad0001', 'a_upgood001']) {
+        t.objectStore('assets').put({ id, blob: new Blob(['x'], { type: 'image/png' }), w: 4, h: 3, added: Date.now() });
+      }
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    };
+    req.onerror = () => rej(req.error);
+  }));
+  const content = await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const c = JSON.parse(localStorage.getItem(key));
+    const synced = JSON.parse(JSON.stringify(c));
+    c.cards.c_bad = { x: 120, y: 140, title: '', body: '<img data-asset="a_upbad0001" width="4" height="3">' };
+    c.cards.c_good = { x: 420, y: 140, title: '', body: '<img data-asset="a_upgood001" width="4" height="3">' };
+    c.version = synced.version + 1;
+    localStorage.setItem(key, JSON.stringify(c));
+    localStorage.setItem('whiteboard:base:' + localStorage.getItem('whiteboard:current'), JSON.stringify(synced));
+    return synced;
+  });
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'fold1', name: 'Board', folder: true, parents: [] },
+      { id: 'asst1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'json1', name: 'Board.whiteboard.json', json: JSON.stringify(content), parents: ['fold1'] },
+    ],
+    entry: { mode: 'drive', driveFileId: 'json1', driveFolderId: 'fold1', driveAssetsFolderId: 'asst1',
+             syncedLocalVersion: content.version, driveVersion: '1' },
+    failUploads: ['a_upbad0001'],
+  });
+  await expect.poll(async () => (await driveTree(page)).some((f) => f.name.startsWith('a_upgood001')), { timeout: 15000 }).toBe(true);
+  expect((await driveCalls(page)).some((c) => c.startsWith('uploadBlob:a_upbad0001'))).toBe(true);   // it was tried
+});
 
 // Opening a board another device created must ADOPT its folder. Creating a
 // second one would strand every asset already uploaded there.

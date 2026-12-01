@@ -472,7 +472,7 @@ pre-modal `localVersion` and `meta.version`.
 `guardedUpdate(entry, snapshot, meta.version)`, returning `'retry'` when
 stale (the retry finds a base this time and merges instead of prompting).
 
-### 5.4 — Medium: one image that won't download blocks every image after it
+### 5.4 — Medium: one image that won't download blocks every image after it · ✅ FIXED
 
 `pullDriveAssets` (`app.js:8796`) awaits `getBlob` in a loop. One failure
 throws out of the loop, and the caller logs it (`assetSyncFailed`). Every image
