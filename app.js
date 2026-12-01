@@ -1722,16 +1722,18 @@
     // move every selected node together — and a frame set to move its
     // contents also carries whatever sits fully inside it right now
     const carried = new Set(selectedNodes);
-    // immovable while docked: a REGION's rect anchors its tab's contents, and an
-    // ITEM has no world coordinates at all
+    // A docked frame can't carry anything, so drop those owners before expanding…
     if (dock) for (const t of dock.tabs) carried.delete(t.nodeId);
-    for (const nid of [...carried]) if (isDockItem(nid)) carried.delete(nid);
     for (const nid of [...carried]) {
       const n = getNode(nid);
       if (n && n.data.kind === 'frame' && n.data.moveContents) {
         for (const cid of frameContents(nid)) carried.add(cid);
       }
     }
+    // …and apply the exclusions again AFTER, so nothing the expansion added
+    // slips past: immovable while docked — a REGION's rect anchors its tab's
+    // contents, and an ITEM has no world coordinates at all
+    excludeImmovable(carried);
     const movers = [...carried].map((nid) => {
       const d = getNode(nid).data;
       return { nid, d, ox: d.x, oy: d.y, el: nodeEls.get(nid) };
@@ -3581,8 +3583,13 @@
     const fg = nodeGeom(frameId);
     if (!fg) return [];
     const out = [];
+    // Only the frame's own window — the canvas, or the one panel tab it sits in.
+    // A docked tab's members keep world coordinates (stowed, not moved), so a
+    // canvas frame overlapping that spot used to sweep them out of the panel;
+    // and a docked frame's own hidden canvas element is chrome, not content.
+    const home = dockMembers.get(frameId);
     for (const nid of nodeEls.keys()) {
-      if (nid === frameId) continue;
+      if (nid === frameId || dockMembers.get(nid) !== home || isDockTab(nid)) continue;
       const g = nodeGeom(nid);
       if (g && g.x >= fg.x && g.y >= fg.y && g.x + g.w <= fg.x + fg.w && g.y + g.h <= fg.y + fg.h) out.push(nid);
     }
@@ -7233,6 +7240,12 @@
     }
   });
 
+  // Immovable while docked (shared by drag and nudge): a docked REGION's rect
+  // anchors its tab's contents, and an ITEM has no world coordinates at all.
+  function excludeImmovable(ids) {
+    if (dock) for (const t of dock.tabs) ids.delete(t.nodeId);
+    for (const nid of [...ids]) if (isDockItem(nid)) ids.delete(nid);
+  }
   const ARROW_DELTA = {
     ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
   };
@@ -7240,11 +7253,9 @@
   // moves, and a frame set to move its contents carries them along.
   function nudgeSelection(dx, dy) {
     const carried = new Set(selectedNodes);
-    if (dock) for (const t of dock.tabs) carried.delete(t.nodeId);   // immovable while docked (see startNodeDrag)
-    for (const nid of [...carried]) if (isDockItem(nid)) carried.delete(nid);
     for (const nid of selectedNodes) {
       const n = getNode(nid);
-      if (n && n.data.kind === 'frame' && n.data.moveContents) {
+      if (n && n.data.kind === 'frame' && n.data.moveContents && !isDockTab(nid)) {
         for (const cid of frameContents(nid)) carried.add(cid);
       }
       // a docked button moves as its assembly's root, same as dragging it
@@ -7256,6 +7267,9 @@
         }
       }
     }
+    // last, after expansion AND root substitution: a button docked to a frame
+    // in the side panel used to swap in that frame and move it
+    excludeImmovable(carried);
     for (const nid of carried) {
       const n = getNode(nid);
       if (!n) continue;

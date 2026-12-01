@@ -544,7 +544,7 @@ cycling, selection marking, `renderCard` leaving a focused field alone, color
 changes going through `commit()`, and card-creation order. The reviewer
 confirmed 6.1–6.4 with Playwright; 6.5–6.6 are from reading the code.
 
-### 6.1 — Medium: dragging a frame with "Move items with frame" pulls items out of the side panel — **confirmed**
+### 6.1 — Medium: dragging a frame with "Move items with frame" pulls items out of the side panel — **confirmed** · ✅ FIXED
 
 - A frame docked in the side panel leaves an empty-looking spot on the
   canvas. If a canvas frame with "Move items with frame" overlaps those
@@ -997,7 +997,7 @@ a modal or `#context-menu`.
 
 **Fix:** `Math.max(MIN_ZOOM, Math.min(maxZoom, r.w / bw, r.h / bh))`.
 
-### 10.6 — Low: arrow-nudging a button attached to a frame docked in the side panel moves that frame — **confirmed**
+### 10.6 — Low: arrow-nudging a button attached to a frame docked in the side panel moves that frame — **confirmed** · ✅ FIXED (with 6.1)
 
 - `nudgeSelection` (`app.js:7091`) filters out dock-tab owners
   (`app.js:7093`), then swaps a docked button for its root

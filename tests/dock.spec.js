@@ -1556,3 +1556,65 @@ test('an item offers no ports, and C reports why instead of throwing', { tag: '@
   await card.locator('.dock-undock').click();
   await expect(page.locator('#connections .conn')).toBeVisible();       // and back
 });
+
+// A docked frame's members keep world coordinates (stowed, not moved). A canvas
+// frame set to carry its contents, overlapping that spot, used to sweep them —
+// and the docked frame itself — out of the panel, by drag or by arrow keys.
+async function seedOverlapBoard(page) {
+  await page.evaluate(() => {
+    const id = 'b_overlap';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        c_dock: { x: 200, y: 200, w: 600, h: 400, kind: 'frame', title: 'Docked', dockMembers: ['c_mem1'] },
+        c_mem1: { x: 260, y: 280, title: 'Member', body: '' },
+        c_btn: { x: 300, y: 170, title: 'Go', kind: 'button', attachedTo: 'c_dock', attachOrder: 0 },
+        c_mover: { x: 150, y: 150, w: 800, h: 600, kind: 'frame', title: 'Mover', moveContents: true },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Overlap', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+}
+const storedXY = (page, id) => page.evaluate((nid) => {
+  const c = JSON.parse(localStorage.getItem('whiteboard:board:b_overlap')).cards[nid];
+  return { x: c.x, y: c.y };
+}, id);
+
+test('a canvas frame carrying its contents leaves a docked frame\'s members alone', { tag: ['@dock', '@frames'] }, async ({ page }) => {
+  await seedOverlapBoard(page);
+  const tab = await page.locator('[data-id="c_mover"] .frame-tab').boundingBox();
+  await drag(page, { x: tab.x + 20, y: tab.y + tab.height / 2 }, { x: tab.x + 120, y: tab.y + tab.height / 2 + 60 });
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  expect(await storedXY(page, 'c_mover')).not.toEqual({ x: 150, y: 150 });   // the drag happened
+  expect(await storedXY(page, 'c_mem1')).toEqual({ x: 260, y: 280 });
+  expect(await storedXY(page, 'c_dock')).toEqual({ x: 200, y: 200 });
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+
+  await page.locator('[data-id="c_mover"] .frame-tab').click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  expect(await storedXY(page, 'c_mem1')).toEqual({ x: 260, y: 280 });
+  expect(await storedXY(page, 'c_dock')).toEqual({ x: 200, y: 200 });
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+});
+
+test('arrow-nudging a button docked to a frame in the side panel doesn\'t move that frame', { tag: ['@dock', '@buttons'] }, async ({ page }) => {
+  await seedOverlapBoard(page);
+  // a click selects the button's root; Tab selects the button itself
+  await page.mouse.click(60, 700);
+  const sel = () => page.evaluate(() => [...document.querySelectorAll('.node.selected')].map((e) => e.dataset.id));
+  for (let i = 0; i < 8 && (await sel()).join() !== 'c_btn'; i++) await page.keyboard.press('Tab');
+  expect(await sel()).toEqual(['c_btn']);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(700);           // past the 400ms save debounce
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  expect(await storedXY(page, 'c_dock')).toEqual({ x: 200, y: 200 });
+  expect(await page.evaluate(() => window.getComputedStyle(document.querySelector('[data-id="c_dock"]')).left)).toBe('200px');
+});
