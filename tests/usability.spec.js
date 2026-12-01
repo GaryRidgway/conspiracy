@@ -3939,6 +3939,24 @@ test('keyboard: E cycles a node\'s connections both ways, Enter labels one, Esca
   await expect(page.locator('.conn-label', { hasText: 'allied with' })).toHaveCount(1);
 });
 
+// Opening a menu over one already showing replaced its cleanup without running
+// it, leaking a capture-phase Escape handler that ate every Escape until reload.
+test('reopening the context menu from the keyboard leaves Escape working', { tag: ['@a11y', '@chrome'] }, async ({ page }) => {
+  const card = await addCardAt(page, 450, 320);
+  await card.locator('.card-header').click({ button: 'right' });
+  const menu = page.locator('#context-menu');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Shift+F10');          // a second menu over the first
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await page.click('#clearBoard');
+  await expect(page.locator('#clear-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#clear-modal')).toBeHidden();
+});
+
 // Context-menu actions (color, pin, dock, copy id, …) were right-click only,
 // and nodes hold virtual selection — no DOM focus — so the browser's own menu
 // key had nothing to target. M (also Shift+F10 / the Menu key) now opens the

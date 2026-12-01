@@ -20,7 +20,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 5.2 | ✅ Fixed: "Open from Drive" on a board you already have discarded local changes, or pushed stale content over Drive |
 | 2.1 | ✅ Fixed: upgrading a pre-library board deleted it when storage was full |
 | 9.1 | ✅ Fixed: switching boards while a big board was still loading threw and half-finished the switch |
-| 10.1 | Escape stops working for the session after reopening the context menu from the keyboard |
+| 10.1 | ✅ Fixed: Escape stopped working for the session after reopening the context menu from the keyboard |
 | 4.1 | Boards with more than 1,000 images re-upload images on every sync |
 | 8.1 | An embed whose URL isn't text stops startup partway (and blocks sync repair) |
 | 10.2 | Shortcuts act on the board behind an open dialog (e.g. Backspace deletes a node) |
@@ -919,7 +919,7 @@ docked nodes, the unlink prompt re-reading after a merge, and delete-board's
 typed confirmation. The reviewer confirmed every finding below with
 Playwright.
 
-### 10.1 — High: Escape stops working everywhere after reopening the context menu from the keyboard — **confirmed**
+### 10.1 — High: Escape stops working everywhere after reopening the context menu from the keyboard — **confirmed** · ✅ FIXED
 
 - `openContextMenu` (`app.js:5773`) adds three window listeners
   (`app.js:5852–5854`) and overwrites `ctxDispose` **without first disposing

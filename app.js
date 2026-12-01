@@ -5793,6 +5793,10 @@
   // opts.focus (keyboard-opened menus) moves focus to the first item so the
   // arrow-key nav above has somewhere to start.
   function openContextMenu(x, y, items, opts) {
+    // A menu can open over one already showing (right-click, then Shift+F10).
+    // Its window listeners must go first: overwriting ctxDispose leaked a
+    // capture-phase Escape handler that swallowed every Escape until reload.
+    if (ctxDispose) { ctxDispose(); ctxDispose = null; }
     contextMenu.innerHTML = '';
     for (const it of items) {
       if (it === 'sep') {
