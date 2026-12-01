@@ -665,9 +665,27 @@
       return connect(true);
     }
 
+    // Every Drive request goes through here: it attaches the token, and a 401
+    // means Google rejected it (access revoked, password changed, admin policy).
+    // isConnected() is clock-based, so without dropping the token the app kept
+    // "connected" and failed every sync for up to an hour — and the session
+    // cache restored the dead token on reload. Dropped, it reads as an expired
+    // session and the gesture-based reconnect takes over. Only 401: Drive also
+    // sends 403 for rate limits and permissions, which a new token won't fix.
+    async function driveFetch(url, opts = {}) {
+      const token = await authed();
+      const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } });
+      if (res.status === 401) {
+        clearToken();
+        const err = new Error('Drive rejected the sign-in (401)');
+        err.authRejected = true;
+        throw err;
+      }
+      return res;
+    }
+
     // Create a new Drive file holding the board JSON; returns { id, name }.
     async function createFile(name, contentObj, parentId) {
-      const token = await authed();
       const meta = { name: name + '.whiteboard.json', mimeType: 'application/json' };
       if (parentId) meta.parents = [parentId];
       const body =
@@ -676,9 +694,9 @@
         '--' + BOUNDARY + '\r\nContent-Type: application/json\r\n\r\n' +
         JSON.stringify(contentObj) + '\r\n' +
         '--' + BOUNDARY + '--';
-      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,version', {
+      const res = await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,version', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'multipart/related; boundary=' + BOUNDARY },
+        headers: { 'Content-Type': 'multipart/related; boundary=' + BOUNDARY },
         body,
       });
       if (!res.ok) throw new Error('Drive create failed (' + res.status + ')');
@@ -686,10 +704,9 @@
     }
     // Rename an existing Drive file (metadata only); returns { id, name, version }.
     async function renameFile(fileId, name) {
-      const token = await authed();
-      const res = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,version', {
+      const res = await driveFetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,version', {
         method: 'PATCH',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name + '.whiteboard.json' }),
       });
       if (!res.ok) throw new Error('Drive rename failed (' + res.status + ')');
@@ -697,10 +714,9 @@
     }
     // Overwrite an existing Drive file's contents; returns { id, name, version }.
     async function updateFile(fileId, contentObj) {
-      const token = await authed();
-      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files/' + encodeURIComponent(fileId) + '?uploadType=media&fields=id,name,version', {
+      const res = await driveFetch('https://www.googleapis.com/upload/drive/v3/files/' + encodeURIComponent(fileId) + '?uploadType=media&fields=id,name,version', {
         method: 'PATCH',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(contentObj),
       });
       if (!res.ok) throw new Error('Drive save failed (' + res.status + ')');
@@ -708,18 +724,14 @@
     }
     // Cheap metadata read (no content) to detect remote changes; { id, name, version, modifiedTime }.
     async function getMeta(fileId) {
-      const token = await authed();
-      const res = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,version,modifiedTime', {
-        headers: { Authorization: 'Bearer ' + token },
+      const res = await driveFetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,version,modifiedTime', {
       });
       if (!res.ok) throw new Error('Drive metadata failed (' + res.status + ')');
       return res.json();
     }
     // Download a Drive file's JSON contents (parsed).
     async function getFile(fileId) {
-      const token = await authed();
-      const res = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media', {
-        headers: { Authorization: 'Bearer ' + token },
+      const res = await driveFetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media', {
       });
       if (!res.ok) throw new Error('Drive open failed (' + res.status + ')');
       return res.json();
@@ -734,12 +746,11 @@
     const API = 'https://www.googleapis.com/drive/v3/files';
 
     async function createFolder(name, parentId) {
-      const token = await authed();
       const meta = { name, mimeType: FOLDER_MIME };
       if (parentId) meta.parents = [parentId];
-      const res = await fetch(API + '?fields=id,name', {
+      const res = await driveFetch(API + '?fields=id,name', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(meta),
       });
       if (!res.ok) throw new Error('Drive folder create failed (' + res.status + ')');
@@ -748,10 +759,9 @@
     // Rename a folder — no extension, unlike renameFile. A board's name is on
     // both the folder and the JSON inside it, so a rename has to do both.
     async function renameFolder(folderId, name) {
-      const token = await authed();
-      const res = await fetch(API + '/' + encodeURIComponent(folderId) + '?fields=id,name', {
+      const res = await driveFetch(API + '/' + encodeURIComponent(folderId) + '?fields=id,name', {
         method: 'PATCH',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
       });
       if (!res.ok) throw new Error('Drive folder rename failed (' + res.status + ')');
@@ -759,7 +769,6 @@
     }
     // A folder's children, id + name only — this is how the asset index is built.
     async function listChildren(folderId) {
-      const token = await authed();
       const q = encodeURIComponent("'" + folderId + "' in parents and trashed=false");
       // Follow every page: callers treat this as the COMPLETE listing, and an
       // assets folder past one page made sync re-upload (and never download)
@@ -767,10 +776,9 @@
       const files = [];
       let pageToken = '';
       do {
-        const res = await fetch(API + '?q=' + q + '&pageSize=1000&fields=nextPageToken,files(id,name)' +
+        const res = await driveFetch(API + '?q=' + q + '&pageSize=1000&fields=nextPageToken,files(id,name)' +
           (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''), {
-          headers: { Authorization: 'Bearer ' + token },
-        });
+          });
         if (!res.ok) throw new Error('Drive list failed (' + res.status + ')');
         const body = await res.json();
         files.push(...(body.files || []));
@@ -779,9 +787,7 @@
       return files;
     }
     async function getParents(fileId) {
-      const token = await authed();
-      const res = await fetch(API + '/' + encodeURIComponent(fileId) + '?fields=parents', {
-        headers: { Authorization: 'Bearer ' + token },
+      const res = await driveFetch(API + '/' + encodeURIComponent(fileId) + '?fields=parents', {
       });
       if (!res.ok) throw new Error('Drive parents failed (' + res.status + ')');
       return (await res.json()).parents || [];
@@ -791,19 +797,17 @@
     // too. Returns { id, version } — the move bumps the version, and a caller
     // that doesn't record it will see a phantom remote change next tick.
     async function moveFile(fileId, addParents, removeParents) {
-      const token = await authed();
       const url = API + '/' + encodeURIComponent(fileId) +
         '?addParents=' + encodeURIComponent(addParents) +
         (removeParents ? '&removeParents=' + encodeURIComponent(removeParents) : '') +
         '&fields=id,version';
-      const res = await fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer ' + token } });
+      const res = await driveFetch(url, { method: 'PATCH' });
       if (!res.ok) throw new Error('Drive move failed (' + res.status + ')');
       return res.json();
     }
     // Upload raw bytes (an image asset). multipart/related, hand-assembled as a
     // Blob so the binary part isn't forced through a string.
     async function uploadBlob(name, blob, parentId) {
-      const token = await authed();
       const meta = { name };
       if (parentId) meta.parents = [parentId];
       const body = new Blob([
@@ -813,18 +817,16 @@
         blob,
         '\r\n--' + BOUNDARY + '--',
       ], { type: 'multipart/related; boundary=' + BOUNDARY });
-      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name', {
+      const res = await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': body.type },
+        headers: { 'Content-Type': body.type },
         body,
       });
       if (!res.ok) throw new Error('Drive asset upload failed (' + res.status + ')');
       return res.json();
     }
     async function getBlob(fileId) {
-      const token = await authed();
-      const res = await fetch(API + '/' + encodeURIComponent(fileId) + '?alt=media', {
-        headers: { Authorization: 'Bearer ' + token },
+      const res = await driveFetch(API + '/' + encodeURIComponent(fileId) + '?alt=media', {
       });
       if (!res.ok) throw new Error('Drive asset download failed (' + res.status + ')');
       return res.blob();
@@ -8438,7 +8440,8 @@
       updateDriveUI();
     } catch (err) {
       console.error('Save to Drive failed', err);
-      setDriveState('error', 'Drive: save failed');
+      if (err && err.authRejected) updateDriveUI();   // → reconnect, not a dead end
+      else setDriveState('error', 'Drive: save failed');
     }
   }
 
@@ -8499,7 +8502,8 @@
       updateDriveUI();
     } catch (err) {
       console.error('Open from Drive failed', err);
-      setDriveState('error', 'Drive: open failed');
+      if (err && err.authRejected) updateDriveUI();
+      else setDriveState('error', 'Drive: open failed');
     }
   }
 
@@ -9182,7 +9186,8 @@
       });
     } catch (e) {
       console.error('Drive reconcile failed', e);
-      setDriveState('error', 'Drive: sync failed');
+      if (e && e.authRejected) updateDriveUI();
+      else setDriveState('error', 'Drive: sync failed');
     } finally {
       reconciling.delete(id);
     }

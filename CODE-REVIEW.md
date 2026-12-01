@@ -345,7 +345,7 @@ Drive's listing order isn't by name or date unless asked, so which images are
 **Fix:** loop on `nextPageToken` (add it to `fields`) until the listing is
 complete. Optionally use `orderBy` for stable pages.
 
-### 4.2 — Medium: a revoked or rejected token isn't dropped — every sync fails until it expires
+### 4.2 — Medium: a revoked or rejected token isn't dropped — every sync fails until it expires · ✅ FIXED
 
 Every request treats a non-OK response as a generic error (`throw new
 Error('Drive … failed (' + res.status + ')')`). Nothing clears the token on

@@ -3637,6 +3637,37 @@ test('an unreadable Drive board is restored from Drive, not pushed over it', { t
   expect(JSON.parse(await page.evaluate(() => window.__drive.files.file1.json)).cards.kept).toBeTruthy();
 });
 
+// Google rejects a token after access is revoked or the password changes.
+// isConnected() is clock-based, so the dead token used to stay "connected" and
+// every sync failed for up to an hour (and a reload restored it from session).
+test('a token Drive rejects is dropped, and the app asks to reconnect', { tag: '@boards' }, async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__driveCalls = 0;
+    const realFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      if (!String(url).startsWith('https://www.googleapis.com/')) return realFetch(url, opts);
+      window.__driveCalls++;
+      return new Response('{"error":{"code":401}}', { status: 401, headers: { 'Content-Type': 'application/json' } });
+    };
+  });
+  await page.evaluate(() => {
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    const e = lib.find((b) => b.id === localStorage.getItem('whiteboard:current'));
+    Object.assign(e, { mode: 'drive', driveFileId: 'file1', driveFolderId: 'fold1', driveAssetsFolderId: 'as1', syncedLocalVersion: 1, driveVersion: '1' });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:drive:opted', '1');
+    sessionStorage.setItem('whiteboard:drive:tok', JSON.stringify({ t: 'dead-token', e: Date.now() + 3600e3 }));
+  });
+  await page.reload();                      // boot reconciles the Drive board → 401
+
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('whiteboard:drive:tok'))).toBeNull();
+  expect(await page.evaluate(() => window.__wb_drive.isConnected())).toBe(false);
+  await expect(page.locator('#driveReconnectBtn')).toBeVisible();
+  await expect(page.locator('#drive-state')).not.toHaveText(/sync failed/);
+  const calls = await page.evaluate(() => window.__driveCalls);
+  expect(calls).toBe(1);                    // stopped at the first rejection
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom
