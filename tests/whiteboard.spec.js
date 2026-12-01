@@ -982,6 +982,53 @@ test('off-screen iframes are not loaded until brought into view', { tag: '@frame
   await expect(page.locator('.node.iframe-node iframe')).toHaveAttribute('src', EMBED_URL);
 });
 
+// A pre-library board is upgraded to a per-board key at boot. Those boards
+// kept images inline, so they're the ones near the quota: the upgrade must
+// fit in the space the old copy held, and never delete the old copy unless
+// the new one was saved.
+const bigLegacyBoard = () => JSON.stringify({
+  schema: 1, version: 3, viewport: { x: 0, y: 0, zoom: 1 }, iframes: {}, connections: {},
+  cards: { c_old: { x: 100, y: 100, title: 'Old board', body: 'x'.repeat(300000) } },
+});
+// Make localStorage throw like a full browser once `fails(key, value)` says so.
+const capStorage = (page, fails) => page.addInitScript((src) => {
+  const fails = new Function('return ' + src)();
+  const real = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k, v) {
+    if (this === window.localStorage && fails(this, k, String(v))) throw new DOMException('full', 'QuotaExceededError');
+    return real.call(this, k, v);
+  };
+}, fails.toString());
+
+test('upgrading a pre-library board near the storage limit keeps it', { tag: ['@boards', '@offline'] }, async ({ page }) => {
+  const legacy = bigLegacyBoard();
+  await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('whiteboard', l); }, legacy);
+  // room for one copy of the board, not two
+  await capStorage(page, (store, k, v) => {
+    let used = 0;
+    for (let i = 0; i < store.length; i++) { const key = store.key(i); if (key !== k) used += key.length + store.getItem(key).length; }
+    return used + k.length + v.length > 450000;
+  });
+  await page.reload();
+  await expect(page.locator('.node[data-id="c_old"]')).toBeVisible();
+  await expect(page.locator('.node[data-id="c_old"] .card-title')).toHaveText('Old board');
+  const state = await page.evaluate(() => {
+    const cur = localStorage.getItem('whiteboard:current');
+    return { legacy: localStorage.getItem('whiteboard'), board: JSON.parse(localStorage.getItem('whiteboard:board:' + cur)) };
+  });
+  expect(state.legacy).toBeNull();
+  expect(state.board.cards.c_old.body.length).toBe(300000);
+});
+
+test('a pre-library board whose upgrade cannot be saved is kept for next time', { tag: ['@boards', '@offline'] }, async ({ page }) => {
+  const legacy = bigLegacyBoard();
+  await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('whiteboard', l); }, legacy);
+  await capStorage(page, (store, k, v) => k.startsWith('whiteboard:board:') && v.length > 100000);
+  await page.reload();
+  await expect(page.locator('#saveState')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('whiteboard'))).toBe(legacy);
+});
+
 test('iframes too small on screen stay unloaded until fit/zoomed', { tag: '@frames' }, async ({ page }) => {
   await page.evaluate((url) => {
     localStorage.setItem('whiteboard', JSON.stringify({

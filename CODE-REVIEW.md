@@ -18,7 +18,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 11.1 | ✅ Fixed: picking a link after clicking into another card overwrote the first card's text |
 | 5.1 | ✅ Fixed: switching boards during "Save to Drive" linked the wrong board to the Drive file |
 | 5.2 | ✅ Fixed: "Open from Drive" on a board you already have discarded local changes, or pushed stale content over Drive |
-| 2.1 | Upgrading a pre-library board deletes it when storage is full |
+| 2.1 | ✅ Fixed: upgrading a pre-library board deleted it when storage was full |
 | 9.1 | Switching boards while a big board is still loading throws and half-finishes the switch |
 | 10.1 | Escape stops working for the session after reopening the context menu from the keyboard |
 | 4.1 | Boards with more than 1,000 images re-upload images on every sync |
@@ -119,7 +119,7 @@ ARCHITECTURE.md → *Persistence*, *Every localStorage write goes through
 flushed on tab close (`pagehide` is registered for every board, not just Drive
 boards); the undo history is reset on every board switch and pull.
 
-### 2.1 — High: upgrading an old board can delete it when storage is full
+### 2.1 — High: upgrading an old board can delete it when storage is full · ✅ FIXED
 
 `ensureLibrary` (`app.js:1071`) moves a pre-library board from the old
 `whiteboard` key to a new per-board key. It ignores whether that write worked:

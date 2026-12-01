@@ -1073,13 +1073,23 @@
     if (legacy !== null) {
       const id = newBoardId();
       const migrated = normalizeBoard(safeParse(legacy));
-      saveBoardContent(id, migrated);
-      // viewport is now a separate local key; preserve the legacy board's view
-      writeKey(viewportKey(id), JSON.stringify(migrated.viewport));
-      lib.unshift({ id, name: 'My board', mode: 'device', updatedAt: Date.now() });
+      // Move, don't copy: free the old key first so the new one reuses its
+      // space. These boards kept images inline, so they're the ones near the
+      // quota, and a copy needing room for two failed — after which the old
+      // code deleted the original anyway. If the write still fails, put the
+      // original back (it fits: we just freed exactly that much) and retry
+      // the upgrade next boot.
       localStorage.removeItem(STORAGE_KEY);
-      writeKey(CURRENT_KEY, id);   // open the just-migrated board
-      saveLibrary(lib);
+      if (saveBoardContent(id, migrated)) {
+        // viewport is now a separate local key; preserve the legacy board's view
+        writeKey(viewportKey(id), JSON.stringify(migrated.viewport));
+        lib.unshift({ id, name: 'My board', mode: 'device', updatedAt: Date.now() });
+        writeKey(CURRENT_KEY, id);   // open the just-migrated board
+        saveLibrary(lib);
+      } else {
+        try { localStorage.setItem(STORAGE_KEY, legacy); }
+        catch (e) { console.error('Could not restore the pre-library board', e); }
+      }
     }
     if (adoptOrphanBoards(lib)) saveLibrary(lib);
     if (!lib.length) {
