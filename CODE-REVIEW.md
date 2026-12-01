@@ -156,7 +156,7 @@ whole board, and it's silent apart from a `console.warn`.
 `whiteboard:corrupt:<id>`) before returning blank, and say so on screen. Or
 refuse to save over the key until the user confirms.
 
-### 2.3 — Medium: Redo still works right after you type, and replays a stale state
+### 2.3 — Medium: Redo still works right after you type, and replays a stale state · ✅ FIXED
 
 New edits should clear the redo history. Here they only do once the 600 ms
 typing burst is flushed: `recordUndo(coalesce=true)` (`app.js:1237`) starts a

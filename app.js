@@ -1318,6 +1318,10 @@
     if (snap === lastContent) return;    // nothing history-worthy (e.g. pan/zoom)
     if (coalesce) {
       if (!coalesceTimer) coalesceBase = lastContent;  // remember pre-burst state
+      // A new edit ends the redo branch NOW, not when the burst flushes: until
+      // then Redo stayed live and replayed the old branch over the typing, and
+      // the late flush filed the burst out of order.
+      redoStack.length = 0;
       clearTimeout(coalesceTimer);
       coalesceTimer = setTimeout(flushCoalesce, 600);
     } else {
@@ -1360,7 +1364,8 @@
     applyHistoryEntry(undoStack.pop());
   }
   function redo() {
-    if (!redoStack.length) return;
+    flushCoalesce();                    // same as undo(): settle the burst first
+    if (!redoStack.length) { updateHistoryButtons(); return; }
     undoStack.push(contentSnapshot());
     if (undoStack.length > MAX_HISTORY) undoStack.shift();
     applyHistoryEntry(redoStack.pop());

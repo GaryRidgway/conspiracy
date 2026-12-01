@@ -1114,6 +1114,31 @@ test('iframes too small on screen stay unloaded until fit/zoomed', { tag: '@fram
   await expect(page.locator('.node.iframe-node')).toHaveClass(/loaded/);
 });
 
+// Typing is coalesced into one undo step 600ms after it stops. A new edit
+// must end the redo branch at once, not when that burst flushes: Redo used to
+// replay the old branch over fresh typing and file the burst out of order.
+test('typing right after Undo ends the redo branch immediately', { tag: '@undo' }, async ({ page }) => {
+  const a = await makeCardAt(page, 300, 300, { title: 'A' });
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.node.card')).toHaveCount(2);
+  await page.click('#undoBtn');
+  await expect(page.locator('.node.card')).toHaveCount(1);
+  await expect(page.locator('#redoBtn')).toBeEnabled();
+
+  await a.locator('.card-body').click();
+  await page.keyboard.type('xy');
+  await expect(page.locator('#redoBtn')).toBeDisabled();      // within the 600ms burst
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.locator('.node.card')).toHaveCount(1);    // the undone card stays undone
+  await expect(a.locator('.card-body')).toHaveText('xy');
+
+  await page.keyboard.press('ControlOrMeta+z');                // undoes the typing, nothing else
+  await expect(a.locator('.card-body')).toHaveText('');
+  await expect(page.locator('.node.card')).toHaveCount(1);
+});
+
 test('toolbar Undo/Redo buttons work and reflect availability', { tag: '@undo' }, async ({ page }) => {
   await expect(page.locator('#undoBtn')).toBeDisabled();
   await expect(page.locator('#redoBtn')).toBeDisabled();
