@@ -117,7 +117,9 @@ recompute runs inside `commit()` (so no content mutation can leave a stale
 stored position), plus per-frame during drags and after full renders. It
 must run even when nothing is attached — the same pass is what clears docked
 styling after the last detach/orphan. `layoutAttachments()` itself never
-commits; the caller's commit carries its writes in the same undo step.
+commits; the caller's commit carries its writes in the same undo step. Because
+those writes aren't anyone's edit, the merge lets a delete win over a
+change to a docked button's `x`/`y` alone (`onlyDerivedChanged`).
 
 Chains stay **flat**: `attachButton` re-points a drop on a docked button at
 that button's root (and re-roots the dropped button's own children), so

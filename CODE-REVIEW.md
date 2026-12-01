@@ -60,7 +60,7 @@ so the old build's misreading syncs to Drive. This is exactly the
 in `mergeBoards`. Also gate `mergeFromOtherTab` on `schemaTooNew(remote)`, with
 the same "app out of date" handling the Drive path uses.
 
-### 1.2 — Medium: deleting a docked button can be undone by a move on another device
+### 1.2 — Medium: deleting a docked button can be undone by a move on another device · ✅ FIXED
 
 `mergeCollection` resolves delete-vs-edit as "keep the edit" (`app.js:105–108`).
 That's the right rule for real edits. But docked buttons store a **derived**

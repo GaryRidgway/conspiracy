@@ -3645,6 +3645,36 @@ test('merge: delete on one side vs edit on the other keeps the edit', { tag: '@b
 // Button nodes nest an object (action: {type, target}) inside a record. Each
 // merge side comes from a separate JSON parse, so equality must be by value —
 // reference compare would flag every configured button as edited on both sides.
+// A docked button's x/y is derived from its root and rewritten whenever the
+// root moves or grows — that's nobody's edit, so it mustn't beat a delete.
+const dockedBtn = (x, y, extra = {}) => ({ x, y, title: 'Go', kind: 'button', attachedTo: 'c', attachOrder: 0, ...extra });
+test('merge: a docked button deleted on one side stays deleted when the other only re-laid it out', { tag: '@boards' }, async ({ page }) => {
+  const base = boardOf({ c: cardRecordAt(0, 0, 'C'), b1: dockedBtn(0, 200) });
+  const local = boardOf({ c: cardRecordAt(0, 0, 'C') });                               // deleted here
+  const remote = boardOf({ c: cardRecordAt(300, 40, 'C'), b1: dockedBtn(300, 240) });   // card moved there
+  for (const [l, r] of [[local, remote], [remote, local]]) {
+    const { merged, conflicts } = await merge(page, base, l, r);
+    expect(merged.cards.b1).toBeUndefined();
+    expect(conflicts).toBe(0);
+  }
+});
+
+test('merge: a docked button deleted on one side but really edited on the other is kept', { tag: '@boards' }, async ({ page }) => {
+  const base = boardOf({ c: cardRecordAt(0, 0, 'C'), b1: dockedBtn(0, 200) });
+  const local = boardOf({ c: cardRecordAt(0, 0, 'C') });
+  const remote = boardOf({ c: cardRecordAt(300, 40, 'C'), b1: dockedBtn(300, 240, { title: 'Renamed' }) });
+  const { merged, conflicts } = await merge(page, base, local, remote);
+  expect(merged.cards.b1.title).toBe('Renamed');
+  expect(conflicts).toBe(1);
+});
+
+test('merge: a moved free card still beats a delete', { tag: '@boards' }, async ({ page }) => {
+  const base = boardOf({ a: cardRecordAt(0, 0, 'A') });
+  const { merged, conflicts } = await merge(page, base, boardOf({}), boardOf({ a: cardRecordAt(50, 50, 'A') }));
+  expect(merged.cards.a).toBeTruthy();
+  expect(conflicts).toBe(1);
+});
+
 test('merge: untouched button with a nested action is not a conflict', { tag: '@boards' }, async ({ page }) => {
   const btn = () => ({ x: 0, y: 0, title: 'Go', kind: 'button', action: { type: 'url', target: 'https://a.example' } });
   const base = boardOf({ b1: btn() });

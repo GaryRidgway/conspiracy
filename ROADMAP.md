@@ -160,3 +160,54 @@ isn't lost:
   limit, and doesn't transfer to a Drive file, so the premise needs
   redoing before the idea does. The keyed-map data model does keep the
   change mechanical whenever it's actually needed.
+
+## Split app.js into modules
+
+`app.js` is one IIFE of ~9,500 lines; `MAP.md` and the section banners are
+what keep it navigable. Split it into native ES modules (`<script
+type="module">`), which keeps the no-build-step rule: the browser loads
+them directly from Pages.
+
+- **Seams already exist.** The banner sections are the module boundaries,
+  and `MAP.md` lists them. Pure logic (three-way merge, `normalizeBoard`,
+  `sanitizeHtml`, schema checks) moves first and can then be unit-tested
+  without a page.
+- **The hard part is shared mutable state.** `board`, `currentBoardId`,
+  `selectedNodes`, `pendingNodes`, `dock` and friends are closure variables
+  every section reads and writes. They need one owning module that
+  exports accessors, or a single state object, before anything else
+  moves, or the split just turns closure coupling into import cycles.
+- **Keep the test seams.** `window.__wb_*` hooks stay, set from whichever
+  module owns the function.
+- **Tooling follows.** `npm run map` and the `@docs` tests generate from
+  `app.js` banners and would need to read per-file banners instead.
+- Best done as its own project, after the open code-review findings
+  (`CODE-REVIEW.md`), so fixes aren't rebased across a moving file layout.
+
+## Docked buttons: position relative to their root
+
+A docked button stores an absolute canvas `x/y` that `layoutAttachments()`
+rewrites whenever its root moves or grows (`ARCHITECTURE.md` → *Docked
+buttons*). That churn makes every root move look like an edit to every
+docked button, which the merge has to special-case (a delete beats a
+derived-only change; see `onlyDerivedChanged`).
+
+Alternatives, recorded with why they weren't taken yet:
+
+- **Store an offset from the root instead of an absolute position.** Moving
+  the root would no longer touch the button's record. Doesn't remove the
+  special case on its own: a root that grows (a card's text gets longer)
+  still moves its tray, so the offset still changes. It also changes what
+  `x/y` means, so it needs a schema bump; older deployed clients would
+  otherwise place buttons at the offset as if it were a canvas position.
+- **Parent the button's element to its root and store no position.** The
+  button would follow its root for free. But the stored position is the
+  only DOM-free geometry for a docked button: lazy hydration decides what
+  to draw from record `x/y` (`estGeom`) before the root is rendered, a
+  card's height usually isn't stored, and an orphaned button (its root
+  deleted, possibly by a merge) needs a last-known position to stay put.
+  It would also break code that assumes nodes sit directly in `#world`:
+  drag, selection, z-order, connections, the side panel and button chains.
+
+Worth revisiting together with any wider redesign of how docked items are
+stored, not as a standalone change.

@@ -90,6 +90,14 @@
     }
     return [merged, conflict];
   }
+  // Docked buttons store x/y DERIVED from their root (ARCHITECTURE.md → Docked
+  // buttons). True when `kept` differs from `base` only in those fields.
+  const DOCKED_DERIVED = ['x', 'y'];
+  function onlyDerivedChanged(base, kept) {
+    if (!base || !kept || !base.attachedTo || !kept.attachedTo) return false;
+    const strip = (r) => { const o = { ...r }; for (const k of DOCKED_DERIVED) delete o[k]; return o; };
+    return valueEqual(strip(base), strip(kept));
+  }
   // Merge one keyed collection (cards | iframes | connections).
   // Each conflict carries `alt` — the record as it would read with the OTHER
   // side winning (undefined = the alternative is the delete) — so the merge
@@ -109,6 +117,11 @@
       // both sides changed this id:
       if (l === undefined && r === undefined) continue;                 // both deleted → gone
       if (l === undefined || r === undefined) {                         // delete vs edit → keep the edit
+        // …unless the "edit" is only a docked button's derived x/y, which
+        // layoutAttachments rewrites whenever its root moves or grows. That's
+        // nobody's edit, and keeping it resurrected the deleted button behind a
+        // conflict notice the user never caused.
+        if (onlyDerivedChanged(b, l || r)) continue;
         out[id] = l || r;
         conflicts.push({ id, alt: undefined, keptSide: l === undefined ? 'remote' : 'local' });
         continue;
