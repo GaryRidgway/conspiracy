@@ -3458,6 +3458,39 @@ test('opening a non-current library board from Drive keeps its unsynced edits', 
   expect(await storedCardIds(page, aId)).toContain(local);
 });
 
+// The fake above replaces listChildren wholesale, so this drives the REAL one
+// against a stubbed fetch (still network-clean). Drive pages its listings; an
+// assets folder past one page made sync re-upload whatever the first missed.
+test('listing a Drive folder follows every page', { tag: '@boards' }, async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('whiteboard:drive:tok', JSON.stringify({ t: 'stub-token', e: Date.now() + 3600e3 }));
+    localStorage.setItem('whiteboard:drive:opted', '1');
+    let real;
+    Object.defineProperty(window, '__wb_drive', {
+      configurable: true, get: () => real,
+      set: (v) => { real = v; window.__realListChildren = v.listChildren; },
+    });
+    window.__listUrls = [];
+    const all = Array.from({ length: 1500 }, (_, i) => ({ id: 'a' + i, name: 'a_' + i + '.png' }));
+    const realFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      if (!String(url).startsWith('https://www.googleapis.com/drive/v3/files?')) return realFetch(url, opts);
+      window.__listUrls.push(String(url));
+      const second = /[?&]pageToken=p2(&|$)/.test(String(url));
+      const body = second ? { files: all.slice(1000) } : { files: all.slice(0, 1000), nextPageToken: 'p2' };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+  });
+  await page.reload();
+  const ids = await page.evaluate(async () => (await window.__realListChildren('folder1')).map((f) => f.id));
+  expect(ids.length).toBe(1500);
+  expect(new Set(ids).size).toBe(1500);
+  const urls = await page.evaluate(() => window.__listUrls);
+  expect(urls.length).toBe(2);
+  expect(urls[0]).toContain('nextPageToken');
+  expect(urls[1]).toContain('pageToken=p2');
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom

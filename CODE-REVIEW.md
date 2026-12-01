@@ -21,7 +21,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 2.1 | ✅ Fixed: upgrading a pre-library board deleted it when storage was full |
 | 9.1 | ✅ Fixed: switching boards while a big board was still loading threw and half-finished the switch |
 | 10.1 | ✅ Fixed: Escape stopped working for the session after reopening the context menu from the keyboard |
-| 4.1 | Boards with more than 1,000 images re-upload images on every sync |
+| 4.1 | ✅ Fixed: boards with more than 1,000 images re-uploaded images on every sync |
 | 8.1 | An embed whose URL isn't text stops startup partway (and blocks sync repair) |
 | 10.2 | Shortcuts act on the board behind an open dialog (e.g. Backspace deletes a node) |
 | 1.1 | An old tab can relabel a newer board as old, defeating the schema guard |
@@ -324,7 +324,7 @@ bookkeeping (`inFlight`/`pendingAuth`, adopting a late token, not
 downgrading to a shorter one) is careful and well-commented. The problems are
 in what happens *after* a request goes out.
 
-### 4.1 — Medium-High: boards with more than 1,000 images re-upload images on every sync
+### 4.1 — Medium-High: boards with more than 1,000 images re-upload images on every sync · ✅ FIXED
 
 `listChildren` (`app.js:707`) asks for `pageSize=1000` and never follows
 `nextPageToken` (it doesn't even request it in `fields`). `driveAssetIndex`

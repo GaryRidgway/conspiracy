@@ -707,11 +707,22 @@
     async function listChildren(folderId) {
       const token = await authed();
       const q = encodeURIComponent("'" + folderId + "' in parents and trashed=false");
-      const res = await fetch(API + '?q=' + q + '&pageSize=1000&fields=files(id,name)', {
-        headers: { Authorization: 'Bearer ' + token },
-      });
-      if (!res.ok) throw new Error('Drive list failed (' + res.status + ')');
-      return (await res.json()).files || [];
+      // Follow every page: callers treat this as the COMPLETE listing, and an
+      // assets folder past one page made sync re-upload (and never download)
+      // whatever the first page missed — duplicates that grew it further.
+      const files = [];
+      let pageToken = '';
+      do {
+        const res = await fetch(API + '?q=' + q + '&pageSize=1000&fields=nextPageToken,files(id,name)' +
+          (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''), {
+          headers: { Authorization: 'Bearer ' + token },
+        });
+        if (!res.ok) throw new Error('Drive list failed (' + res.status + ')');
+        const body = await res.json();
+        files.push(...(body.files || []));
+        pageToken = body.nextPageToken || '';
+      } while (pageToken);
+      return files;
     }
     async function getParents(fileId) {
       const token = await authed();
