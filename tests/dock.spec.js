@@ -1695,3 +1695,57 @@ test('a free button never snaps to a docked frame\'s hidden title tab', { tag: '
   expect(stored.attachedTo).toBeUndefined();
   await expect(page.locator('#world .btn-node[data-id="c_free"]')).toBeVisible();
 });
+
+// A copy used to inherit a docked frame's `dockMembers` — the field that MAKES
+// a node a dock tab — so ⌘D or paste minted a second tab claiming the
+// original's members (two homes per card). Copies land undocked instead.
+async function seedDockedFrameBoard(page) {
+  await page.evaluate(() => {
+    const id = 'b_dupdock';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        c_dock: { x: 200, y: 200, w: 600, h: 400, kind: 'frame', title: 'Docked', dockMembers: ['c_mem1'] },
+        c_mem1: { x: 260, y: 280, title: 'Member', body: '' },
+        c_free: { x: 1000, y: 300, title: 'Free', body: '' },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Dup dock', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+  await expect(page.locator('#dock-rail .dock-rail-tab')).toHaveCount(1);
+}
+const storedCards = (page) => page.evaluate(() =>
+  JSON.parse(localStorage.getItem('whiteboard:board:b_dupdock')).cards);
+
+for (const [how, keys] of [['duplicating', ['ControlOrMeta+d']], ['copy-pasting', ['ControlOrMeta+c', 'ControlOrMeta+v']]]) {
+  test(`${how} a docked frame makes an undocked copy, not a second dock tab`, { tag: ['@dock', '@select'] }, async ({ page }) => {
+    await seedDockedFrameBoard(page);
+    await page.mouse.click(600, 650);                              // focus the canvas
+    await page.keyboard.press('ControlOrMeta+a');                  // the review's repro: ⌘A, then copy
+    for (const k of keys) await page.keyboard.press(k);
+    await expect(page.locator('#saveState')).toHaveText(/saved/i);
+
+    const cards = await storedCards(page);
+    const frames = Object.entries(cards).filter(([, c]) => c.kind === 'frame');
+    expect(frames).toHaveLength(2);
+    const [copyId, copy] = frames.find(([fid]) => fid !== 'c_dock');
+    expect(copy.dockMembers).toBeUndefined();
+    // the original keeps its member (plus that member's own copy, if ⌘A took
+    // it: copies of a tab's members stay in that tab), and nothing else docks
+    expect(cards.c_dock.dockMembers).toContain('c_mem1');
+    for (const m of cards.c_dock.dockMembers) expect(cards[m]).toBeTruthy();
+    expect(Object.keys(cards).filter((k) => cards[k].dockMembers)).toEqual(['c_dock']);
+
+    await page.reload();
+    await expect(page.locator('#dock-rail .dock-rail-tab')).toHaveCount(1);
+    await expect(page.locator(`#world [data-id="${copyId}"]`)).not.toHaveClass(/frame-docked/);
+    await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+  });
+}

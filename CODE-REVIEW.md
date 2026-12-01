@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 36 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 37 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -862,7 +862,7 @@ section 10.)
 `promotePendingInView` already does (`app.js:5328`). Also delete the id from
 `pendingNodes` in `removeNode`.
 
-### 9.2 — Medium: duplicating or pasting a docked frame makes a second dock tab that claims the original's contents — **confirmed**
+### 9.2 — Medium: duplicating or pasting a docked frame makes a second dock tab that claims the original's contents — **confirmed** · ✅ FIXED
 
 - `duplicateNodes` (`app.js:4934`) and `pasteClipboard` (`app.js:5064`)
   deep-copy each record as-is. That includes a docked frame's `dockMembers`,

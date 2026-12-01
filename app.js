@@ -5099,6 +5099,11 @@
   // Create a node from a plain data object (a deep copy of another node's data);
   // returns the new id. Shared by duplicate and paste.
   function addNodeFromData(type, data) {
+    // `dockMembers` is what MAKES a node a dock tab, so an inherited one would
+    // mint a second tab claiming the source's members (two homes per node),
+    // or, pasted on another board, ids that don't exist there. A copy lands
+    // undocked, on the canvas. Dropped before render, which reads the field.
+    delete data.dockMembers;
     if (type === 'card') {
       const nid = newId('c_');
       board.cards[nid] = data;
