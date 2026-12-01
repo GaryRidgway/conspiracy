@@ -1385,6 +1385,36 @@ test('two tabs changing the same field conflict, and this tab wins', { tag: '@bo
   await expect(page.locator('#merge-review')).toBeVisible();
 });
 
+// A tab left open across a deploy that bumps the schema used to merge the new
+// tab's save and relabel it with ITS older schema, hiding it from every
+// schemaTooNew guard. It must refuse the merge and stop writing that board.
+test('a tab whose board another tab saved in a newer schema stops saving it', { tag: '@boards' }, async ({ page }) => {
+  const id = await (await makeCardAt(page, 300, 300, { title: 'A' })).getAttribute('data-id');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  const newer = await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const onDisk = localStorage.getItem(key);
+    const remote = JSON.parse(onDisk);
+    remote.schema = 99; remote.version++;
+    remote.futureField = { kept: true };
+    const raw = JSON.stringify(remote);
+    localStorage.setItem(key, raw);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue: onDisk, newValue: raw, storageArea: localStorage }));
+    return raw;
+  });
+  await expect(page.locator('#tab-notice')).toBeVisible();
+  await expect(page.locator('#tab-notice .notice-text')).toContainText(/newer version/i);
+  // keep editing here: nothing reaches storage
+  await page.locator(`.node[data-id="${id}"] .card-title`).dblclick();
+  await page.keyboard.type('more');
+  await page.keyboard.press('Escape');
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);           // past the 400ms save debounce
+  const stored = await page.evaluate(() => localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current')));
+  expect(stored).toBe(newer);
+});
+
 // The library is read from disk on every access, but the PICKER is drawn from
 // whatever was there last time — so a board created in another tab used to
 // linger missing from an already-open list.

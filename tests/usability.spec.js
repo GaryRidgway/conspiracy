@@ -3606,6 +3606,14 @@ test('merge: same node, different fields — both edits kept', { tag: '@boards' 
   expect(merged.cards.a.body).toBe('new body'); // remote body
 });
 
+test('merge: the result keeps the newer side\'s schema', { tag: '@boards' }, async ({ page }) => {
+  const base = boardOf({ a: cardRecordAt(0, 0, 'A') });
+  const local = boardOf({ a: cardRecordAt(0, 0, 'A'), b: cardRecordAt(10, 10, 'B') });
+  const remote = { ...boardOf({ a: cardRecordAt(0, 0, 'A2') }), schema: 2 };
+  expect((await merge(page, base, local, remote)).merged.schema).toBe(2);
+  expect((await merge(page, base, remote, local)).merged.schema).toBe(2);
+});
+
 test('merge: same field on both sides is a conflict, local wins', { tag: '@boards' }, async ({ page }) => {
   const base = boardOf({ a: cardRecordAt(0, 0, 'A', 'orig') });
   const local = boardOf({ a: cardRecordAt(0, 0, 'A', 'mine') });

@@ -126,7 +126,9 @@
     base = base || blankBoard();
     const conflictItems = [];
     const merged = {
-      schema: local.schema || remote.schema || SCHEMA_VERSION,
+      // the NEWER side's: labelling newer content with the older schema hides
+      // it from every schemaTooNew guard, and an old build then syncs its misreading
+      schema: Math.max(Number(local.schema) || 0, Number(remote.schema) || 0) || SCHEMA_VERSION,
       version: Math.max(local.version || 0, remote.version || 0) + 1,
       viewport: local.viewport || remote.viewport || { x: 0, y: 0, zoom: 1 },
     };
@@ -1069,7 +1071,12 @@
   // `pre` lets a caller that already serialized the content hand it in, so the
   // cross-tab path can record the exact bytes it wrote without stringifying the
   // whole board a second time.
+  // A board another tab saved in a newer schema than this build reads. This
+  // tab must stop writing it (its next save would overwrite the newer copy with
+  // our misreading) and stop syncing it, until a reload loads the newer build.
+  let staleSchemaBoard = null;
   function saveBoardContent(id, b, pre) {
+    if (id === staleSchemaBoard) return false;
     const raw = pre != null ? pre : JSON.stringify(contentForStore(b));
     const ok = writeKey(boardKey(id), raw);
     if (ok && id === currentBoardId) diskState = raw;
@@ -8538,6 +8545,17 @@
   document.body.appendChild(tabNotice);
   tabNotice.querySelector('.notice-dismiss').addEventListener('click', () => tabNotice.classList.add('hidden'));
   let tabWarned = false;
+  function blockStaleSchemaTab() {
+    staleSchemaBoard = currentBoardId;
+    clearTimeout(saveTimer); saveTimer = null;
+    setSaveState('error');
+    if (libraryEntry(currentBoardId)?.mode === 'drive') setDriveState('error', SCHEMA_BLOCK_TEXT);
+    tabWarned = true;                       // this outranks the generic two-tabs notice
+    tabNotice.querySelector('.notice-text').textContent =
+      'This board was saved by a newer version of the app in another tab. ' +
+      'Reload this tab — changes made here won’t be saved.';
+    tabNotice.classList.remove('hidden');
+  }
   function warnSecondTab() {
     if (tabWarned) return;                  // once per session; it can't get worse
     tabWarned = true;
@@ -8594,6 +8612,9 @@
       remote = normalizeBoard(JSON.parse(raw));
       base = normalizeBoard(JSON.parse(diskState));
     } catch (e) { warnSecondTab(); return; }
+    // Same gate the Drive paths apply before merging: a newer build wrote this,
+    // and merging would fold our misreading of it back in under our schema.
+    if (schemaTooNew(remote)) { blockStaleSchemaTab(); return; }
     const { merged, conflicts, conflictItems } = mergeBoards(base, board, remote);
     // Version is decided here rather than taken from mergeBoards' max+1. When
     // the merge only catches us up to what the other tab already wrote, nothing
@@ -9055,6 +9076,7 @@
   async function reconcileDriveBoard(id) {
     const entry = libraryEntry(id);
     if (!entry || entry.mode !== 'drive' || !entry.driveFileId) return;
+    if (id === staleSchemaBoard) { setDriveState('error', SCHEMA_BLOCK_TEXT); return; }
     if (!DRIVE.isConnected() || reconciling.has(id)) return;
     reconciling.add(id);
     try {

@@ -24,7 +24,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 4.1 | ✅ Fixed: boards with more than 1,000 images re-uploaded images on every sync |
 | 8.1 | ✅ Fixed: an embed whose URL isn't text stopped startup partway (and blocked sync repair) |
 | 10.2 | ✅ Fixed: shortcuts acted on the board behind an open dialog (e.g. Backspace deleted a node) |
-| 1.1 | An old tab can relabel a newer board as old, defeating the schema guard |
+| 1.1 | ✅ Fixed: an old tab could relabel a newer board as old, defeating the schema guard |
 
 Two findings, 11.2 and 11.5, are in code added earlier in this session.
 
@@ -37,7 +37,7 @@ rules*, *Merge semantics*. The core per-field logic (`valueEqual`,
 `mergeRecord`, `mergeCollection`) is sound for what it claims to do. The issues
 are at its edges.
 
-### 1.1 — Medium: a merge can stamp newer-schema content with an older schema
+### 1.1 — Medium: a merge can stamp newer-schema content with an older schema · ✅ FIXED
 
 `mergeBoards` (`app.js:129`) sets `schema: local.schema || remote.schema || SCHEMA_VERSION`, so
 whenever the local side has a schema, the merged document carries the
