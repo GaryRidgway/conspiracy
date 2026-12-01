@@ -953,7 +953,12 @@ Invariants that took real bugs to learn — keep them:
 2. **`editedMeanwhile()` re-check** after every `await` in a branch that
    replaces the live board. The user keeps typing during network calls;
    applying a pull/merge computed against a stale `board.version` silently
-   deletes those keystrokes. Return `'retry'` instead.
+   deletes those keystrokes. Return `'retry'` instead — except **after the
+   merge branch's write succeeded**: Drive now holds the merge, so retrying
+   against the old base reads the user's own earlier value as a rival edit
+   (a conflict with themselves). There the keystrokes are replayed onto the
+   merge as a second three-way merge (base = the snapshot the merge saw), the
+   merge becomes base + watermark, and the replay pushes on the next tick.
 3. **Deep-snapshot before pushing** (push branch): `updateFile` serializes at
    fetch time, so pushing the live `board` object can send content newer than
    the recorded watermark — and then the saved base disagrees with what Drive

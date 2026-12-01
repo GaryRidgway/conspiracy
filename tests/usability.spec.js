@@ -3752,6 +3752,64 @@ test('a Picker library that fails to load rejects instead of hanging', { tag: '@
   expect(res).toBe('rejected');
 });
 
+// Typing during a merge's write used to retry against the OLD base, where
+// Drive's copy (holding the user's earlier value of that very field) read as a
+// rival edit — a conflict notice for a conflict with yourself.
+test('typing during a merge write is not reported as a conflict', { tag: '@boards' }, async ({ page }) => {
+  const content = await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const c = JSON.parse(localStorage.getItem(key));
+    c.cards.c_a = { x: 200, y: 200, title: 'T', body: '' };
+    c.version++;
+    localStorage.setItem(key, JSON.stringify(c));
+    return c;
+  });
+  await bootWithFakeDrive(page, {
+    files: [
+      { id: 'fold1', name: 'Board', folder: true, parents: [] },
+      { id: 'asst1', name: 'assets', folder: true, parents: ['fold1'] },
+      { id: 'json1', name: 'Board.whiteboard.json', json: JSON.stringify(content), parents: ['fold1'] },
+    ],
+    entry: { mode: 'drive', driveFileId: 'json1', driveFolderId: 'fold1', driveAssetsFolderId: 'asst1',
+             syncedLocalVersion: content.version, driveVersion: '1' },
+  });
+  await expect.poll(() => page.evaluate(() =>
+    !!localStorage.getItem('whiteboard:base:' + localStorage.getItem('whiteboard:current')))).toBe(true);
+
+  // an unsynced local edit to the title…
+  const title = page.locator('.node[data-id="c_a"] .card-title');
+  await title.dblclick();
+  await page.keyboard.press('End');
+  await page.keyboard.type('a');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  // …while another device adds a card on Drive
+  await page.evaluate(() => {
+    const f = window.__drive.files.json1, b = JSON.parse(f.json);
+    b.cards.c_remote = { x: 600, y: 200, title: 'R', body: '' };
+    b.version += 10; f.json = JSON.stringify(b); f.version++;
+    const D = window.__wb_drive, real = D.updateFile;
+    window.__release = null;
+    // serialize at call time, as the real client does (it builds the request body before awaiting)
+    D.updateFile = (fid, content) => {
+      const snap = JSON.parse(JSON.stringify(content));
+      return new Promise((res) => { window.__release = () => { D.updateFile = real; res(real(fid, snap)); }; });
+    };
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));   // → reconcile → merge → held write
+  await expect.poll(() => page.evaluate(() => typeof window.__release)).toBe('function');
+  await page.keyboard.type('b');                                          // keep typing during the write
+  await page.evaluate(() => window.__release());
+
+  await expect(page.locator('.node[data-id="c_remote"]')).toBeVisible();
+  await expect(title).toHaveText('Tab');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#conflict-notice')).toBeHidden();
+  // and the replayed keystroke still reaches Drive
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => page.evaluate(() => JSON.parse(window.__drive.files.json1.json).cards.c_a.title)).toBe('Tab');
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom

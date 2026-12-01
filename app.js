@@ -9193,12 +9193,27 @@
     const base = loadBase(id);
     if (base) {                                      // three-way merge: keep both sides' edits
       setDriveState('syncing', 'Drive: merging…');
-      const { merged, conflicts, conflictItems } = mergeBoards(base, localBoard, remoteContent);
+      // Snapshot what this merge sees: `localBoard` IS the live board, and the
+      // user keeps typing through the awaits below.
+      const localSnap = JSON.parse(JSON.stringify(contentForStore(localBoard)));
+      const { merged, conflicts, conflictItems } = mergeBoards(base, localSnap, remoteContent);
       await pushDriveAssets(layout, merged).catch(assetSyncFailed);
       const g = await guardedUpdate(entry, merged, meta.version);
       if (g.stale) return 'retry';                   // don't apply locally either — retry re-merges
-      if (editedMeanwhile()) return 'retry';         // edited during the write → re-merge those in
-      applyPulledBoard(id, merged, g.res.version);
+      if (isCurrent && board.version !== localSnap.version) {
+        // Typed during the write. Drive now holds `merged`, so that is the base
+        // and the watermark from here — and the new keystrokes are replayed onto
+        // it as edits relative to the snapshot. Retrying instead merged against
+        // the OLD base, where Drive's copy (holding the user's earlier value of
+        // the very field they're typing in) read as a rival edit: a "conflict"
+        // with themselves.
+        const replay = mergeBoards(localSnap, contentForStore(board), merged).merged;
+        applyPulledBoard(id, replay, null);          // live board + cache, no base/watermark
+        saveBase(id, merged);
+        setDriveSyncMeta(id, merged.version, g.res.version);   // replay.version differs → next tick pushes it
+      } else {
+        applyPulledBoard(id, merged, g.res.version);
+      }
       updateDriveUI();
       setDriveState('connected', conflicts
         ? 'Drive: merged (' + conflicts + ' kept this device)'

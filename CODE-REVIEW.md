@@ -497,7 +497,7 @@ limit.
 **Fix:** remember asset ids that weren't found remotely (per page life, or
 with a timestamp) and only list again when the board's version changes.
 
-### 5.6 — Low: your own typing during a merge write shows up as a "conflict"
+### 5.6 — Low: your own typing during a merge write shows up as a "conflict" · ✅ FIXED
 
 In the merge branch, `editedMeanwhile()` is checked **after**
 `guardedUpdate` has already written the merged board to Drive
