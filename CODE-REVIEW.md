@@ -82,7 +82,7 @@ compare with `x`/`y` stripped for records with `attachedTo`. Or keep a
 per-kind list of derived fields that don't count as edits. Worth a
 `__wb_mergeBoards` test either way.
 
-### 1.3 — Low: merge notices call untitled cards "Untitled card"
+### 1.3 — Low: merge notices call untitled cards "Untitled card" · ✅ FIXED
 
 The conflict labels (`app.js:157`) use `n.title || 'Untitled card'`. Most
 cards have no title; their name elsewhere in the app comes from `nodeTitle()`,
@@ -93,7 +93,7 @@ they were. Buttons, frames and images get the same generic fallback.
 **Fix:** label with `cardSnippet(n)` (or the kind-aware logic in `nodeTitle`)
 applied to the merged record.
 
-### 1.4 — Low: a record keyed `__proto__` is silently dropped
+### 1.4 — Low: a record keyed `__proto__` is silently dropped · ✅ FIXED
 
 `mergeCollection` builds `out` as a plain `{}` and assigns `out[id] = …`
 (`app.js:96–113`). Same pattern in `unknownOf` (`app.js:148`). JSON.parse

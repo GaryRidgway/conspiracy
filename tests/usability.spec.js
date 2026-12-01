@@ -3906,6 +3906,27 @@ test('merge: the result keeps the newer side\'s schema', { tag: '@boards' }, asy
   expect((await merge(page, base, remote, local)).merged.schema).toBe(2);
 });
 
+test('merge: conflict notices name an untitled card by its text', { tag: '@boards' }, async ({ page }) => {
+  const base = boardOf({ a: cardRecordAt(0, 0, '', 'Meeting notes') });
+  const local = boardOf({ a: cardRecordAt(0, 0, '', 'Meeting notes, mine') });
+  const remote = boardOf({ a: cardRecordAt(0, 0, '', 'Meeting notes, theirs') });
+  const { conflictItems } = await merge(page, base, local, remote);
+  expect(conflictItems.map((c) => c.label)).toEqual(['Meeting notes, mine']);
+});
+
+// JSON.parse gives "__proto__" an own key; assigning it on a plain {} sets the
+// prototype instead, so the record vanished from the merge.
+test('merge: a record keyed __proto__ survives', { tag: '@boards' }, async ({ page }) => {
+  const res = await page.evaluate(() => {
+    const raw = '{"schema":1,"version":2,"cards":{"__proto__":{"x":1,"y":2,"title":"odd","body":""}},"iframes":{},"connections":{}}';
+    const base = JSON.parse('{"schema":1,"version":1,"cards":{},"iframes":{},"connections":{}}');
+    const { merged } = window.__wb_mergeBoards(base, JSON.parse(raw), base);
+    return { own: Object.keys(merged.cards), title: Object.getOwnPropertyDescriptor(merged.cards, '__proto__')?.value?.title,
+             polluted: merged.cards.title === 'odd' };
+  });
+  expect(res).toEqual({ own: ['__proto__'], title: 'odd', polluted: false });
+});
+
 test('merge: same field on both sides is a conflict, local wins', { tag: '@boards' }, async ({ page }) => {
   const base = boardOf({ a: cardRecordAt(0, 0, 'A', 'orig') });
   const local = boardOf({ a: cardRecordAt(0, 0, 'A', 'mine') });

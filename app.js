@@ -73,7 +73,7 @@
   // Returns [mergedRecord, hadFieldConflict].
   function mergeRecord(base, local, remote) {
     base = base || {};
-    const merged = {};
+    const merged = Object.create(null);   // a "__proto__" field must stay a field (see mergeCollection)
     let conflict = false;
     const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
     for (const k of keys) {
@@ -104,7 +104,11 @@
   // review panel can flip a record after the fact instead of the losing
   // version being discarded here. keptSide names whose edit survived.
   function mergeCollection(base, local, remote) {
-    const out = {};
+    // Null prototype: JSON.parse gives a record keyed "__proto__" an own key,
+    // but ASSIGNING that key on a plain {} sets the prototype instead — the
+    // record vanished from the merge and `out` inherited its fields. Board
+    // content is untrusted input (imports, shared boards).
+    const out = Object.create(null);
     const conflicts = [];
     const ids = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
     for (const id of ids) {
@@ -161,18 +165,20 @@
     // destroy it. mergeRecord is exactly the field-wise three-way we want, so
     // hand it the unknown keys and nothing else.
     const unknownOf = (b) => {
-      const o = {};
+      const o = Object.create(null);
       for (const k of Object.keys(b || {})) if (!BOARD_FIELDS.has(k)) o[k] = b[k];
       return o;
     };
     Object.assign(merged, mergeRecord(unknownOf(base), unknownOf(local), unknownOf(remote))[0]);
     const normalized = normalizeBoard(merged);
-    // label each conflicted item from the merged content, for the notice
+    // label each conflicted item from the merged content, for the notice — the
+    // same name the rest of the app uses (most cards have no title, and a notice
+    // naming "Untitled card" twice says nothing about which cards they were)
     for (const it of conflictItems) {
       const n = normalized[it.coll][it.id];
-      it.label = it.coll === 'cards' ? ((n && n.title) || 'Untitled card')
-        : it.coll === 'iframes' ? ((n && (n.src || '').replace(/^https?:\/\//, '').split('/')[0]) || 'Embed')
-        : 'a connection';
+      it.label = it.coll === 'connections' ? 'a connection'
+        : !n ? (it.coll === 'iframes' ? 'Embed' : 'Untitled card')
+        : recordTitle(it.coll === 'iframes' ? 'iframe' : 'card', n);
     }
     return { merged: normalized, conflicts: conflictItems.length, conflictItems };
   }
@@ -7536,14 +7542,18 @@
   }
   function nodeTitle(id) {
     const n = getNode(id);
-    if (!n) return 'node';
-    if (n.type === 'card') {
-      if (n.data.kind === 'button') return n.data.title || 'Button';
-      if (n.data.kind === 'frame') return n.data.title || 'Frame';
-      if (n.data.kind === 'image') return n.data.title || '(image)';
-      return cardSnippet(n.data);
+    return n ? recordTitle(n.type, n.data) : 'node';
+  }
+  // The same name from a bare record — the merge labels records that may not
+  // be on the live board.
+  function recordTitle(type, d) {
+    if (type === 'card') {
+      if (d.kind === 'button') return d.title || 'Button';
+      if (d.kind === 'frame') return d.title || 'Frame';
+      if (d.kind === 'image') return d.title || '(image)';
+      return cardSnippet(d);
     }
-    return n.data.title || labelFor(n.data.src);
+    return d.title || labelFor(d.src);
   }
   // One label per kind, shared by the node picker, ⌘K, and the context menu's
   // Delete item — a new kind that forgets one of those reads as a bug.
