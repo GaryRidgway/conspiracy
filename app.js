@@ -8571,7 +8571,13 @@
     .filter((k) => Array.isArray(getNode(k).data.dockMembers))
     .map((k) => [k, getNode(k).data.dockMembers]));
   // Replace a board's content in place (cache + live view + history baseline).
+  // Bumped whenever a pull or another tab's merge REPLACES the live board. The
+  // merge-review panel keys its staleness check on this, not on board.version:
+  // any local edit bumps the version too, and the panel (non-modal, meant to
+  // stay open while you look at the nodes) vanished on the next click.
+  let remoteReplacements = 0;
   function applyPulledBoard(id, content, driveVersion) {
+    if (id === currentBoardId) remoteReplacements++;
     saveBoardContent(id, content);
     // The base and the watermark record WHAT DRIVE ACTUALLY HOLDS, so they are
     // filed here — before the swap below hands `content` to reconcileToBoard,
@@ -8625,12 +8631,17 @@
   const hideConflictNotice = () => conflictNotice.classList.add('hidden');
   conflictNotice.querySelector('.notice-dismiss').addEventListener('click', hideConflictNotice);
   let conflictNoticeTimer = null;
-  function showConflictNotice(items) {
+  // `source` words it for where the other side came from: another tab on this
+  // device isn't "Drive" or "the other device" (and the board may not be on
+  // Drive at all).
+  function showConflictNotice(items, source = 'drive') {
     const named = items.filter((i) => i.coll !== 'connections').map((i) => '“' + i.label + '”');
     const shown = named.slice(0, 3).join(', ') + (named.length > 3 ? ' +' + (named.length - 3) + ' more' : '');
     const what = named.length ? shown : items.length + ' item(s)';
     conflictNotice.querySelector('.notice-text').textContent =
-      'Merged with Drive — kept this device’s edits to ' + what + ' (the other device changed the same thing).';
+      (source === 'tab'
+        ? 'Merged with another tab — kept this tab’s edits to ' + what + ' (the other tab changed the same thing).'
+        : 'Merged with Drive — kept this device’s edits to ' + what + ' (the other device changed the same thing).');
     conflictNotice.querySelector('.notice-show').onclick = () => {
       hideConflictNotice();
       openMergeReview(items);
@@ -8719,6 +8730,7 @@
   // applyPulledBoard rather than reusing it: there is no Drive file here, so no
   // base and no watermark to file, and the write has to be immediate (below).
   function applyTabMerge(content, remoteRaw) {
+    remoteReplacements++;
     content.viewport = board.viewport;      // per-device; never travels between tabs
     board = content;
     // Same bargain a Drive pull makes, for the same reason: undo snapshots
@@ -8779,7 +8791,7 @@
     // True conflicts get the same notice and the same reversible review panel a
     // Drive merge gets — there is nothing tab-specific about "you both edited
     // the same field, this one won".
-    if (conflicts) showConflictNotice(conflictItems);
+    if (conflicts) showConflictNotice(conflictItems, 'tab');
   }
 
   // Fires only in the OTHER tabs, never in the one that wrote — so reaching
@@ -8809,10 +8821,10 @@
   let mergeReviewItems = [];
   let mergeReviewBoard = null;
   // Watermark against a pull/merge landing while the panel sits open: kept/alt
-  // are snapshots taken at open time, so if the board moved on since (another
-  // sync tick pulled a genuinely newer edit), applying a stale choice would
-  // silently clobber that newer content. Bumped by our OWN commits below so
-  // flipping back and forth within the review stays legal.
+  // are snapshots taken at open time, so if a remote replacement landed since
+  // (another sync tick pulled a genuinely newer edit), applying a stale choice
+  // would silently clobber that newer content. A snapshot of
+  // `remoteReplacements`, so local edits and our own flips don't trip it.
   let mergeReviewVersion = null;
 
   function closeMergeReview() { mergeReview.classList.add('hidden'); }
@@ -8824,7 +8836,7 @@
 
   function openMergeReview(items) {
     mergeReviewBoard = currentBoardId;
-    mergeReviewVersion = board.version;
+    mergeReviewVersion = remoteReplacements;
     mergeReviewItems = items.map((it) => ({
       ...it,
       // snapshot what the merge kept NOW (the live record), so a flip to the
@@ -8851,14 +8863,13 @@
     // board switched, OR a pull/merge landed since the panel opened (or since
     // our last flip) — kept/alt are stale, applying them would clobber
     // whatever arrived meanwhile, so bail instead of trusting them
-    if (mergeReviewBoard !== currentBoardId || board.version !== mergeReviewVersion) {
+    if (mergeReviewBoard !== currentBoardId || remoteReplacements !== mergeReviewVersion) {
       closeMergeReview();
       return;
     }
     for (const { item, choice } of changes) setMergeChoice(item, choice);
     reconcileToBoard();
     commit();
-    mergeReviewVersion = board.version;   // our own bump is expected — rebase the watermark
     renderMergeReview();
   }
 

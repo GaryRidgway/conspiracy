@@ -512,7 +512,7 @@ yourself.
 the watermark *before* checking `editedMeanwhile()`. The retry then merges
 your new keystrokes against the merged base, with no conflict.
 
-### 5.7 — Low: a merge with another tab is announced as "Merged with Drive"
+### 5.7 — Low: a merge with another tab is announced as "Merged with Drive" · ✅ FIXED
 
 `showConflictNotice` (`app.js:8369`) always says "Merged with Drive — kept
 this device's edits…". `mergeFromOtherTab` uses it too, so a local board that
@@ -521,7 +521,7 @@ device" when it's another tab on the same device.
 
 **Fix:** pass the source (`'drive'` | `'tab'`) and word it per source.
 
-### 5.8 — Low: the merge-review panel closes when you click a choice if you've edited anything
+### 5.8 — Low: the merge-review panel closes when you click a choice if you've edited anything · ✅ FIXED
 
 `applyMergeChoices` (`app.js:8577`) closes the panel, without explanation,
 whenever `board.version` moved since it opened. That's right for a remote pull

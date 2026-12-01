@@ -1425,7 +1425,9 @@ test('two tabs changing the same field conflict, and this tab wins', { tag: '@bo
   }, id);
 
   await expect(page.locator('#conflict-notice')).toBeVisible();
-  await expect(page.locator('#conflict-notice .notice-text')).toContainText(/kept this device/i);
+  // another TAB on this device: worded as such, not as a Drive merge (5.7)
+  await expect(page.locator('#conflict-notice .notice-text')).toContainText(/merged with another tab — kept this tab/i);
+  await expect(page.locator('#conflict-notice .notice-text')).not.toContainText(/Drive/);
   await expect(page.locator(`[data-id="${id}"] .card-body`)).toHaveText('mine');
   // and the losing value is recoverable, not discarded
   await page.click('#conflict-notice .notice-show');

@@ -234,3 +234,22 @@ test('undocking on one device while the other only changes membership keeps the 
   expect(res.merged.cards.fa.dockMembers).toBeUndefined();   // local delete wins the field conflict
   expect(res.conflictItems[0].alt.dockMembers).toEqual(['a', 'b']);
 });
+
+// Any local edit bumps board.version, and the panel used to treat that as a
+// remote change: the next click on a choice closed it without applying.
+test('a local edit while the review panel is open doesn\'t make the next choice close it', { tag: '@boards' }, async ({ page }) => {
+  const id = await addNamedCard(page, 'Alpha');
+  const rec = await storedCard(page, id);
+  await openReview(page, [{ coll: 'cards', id, label: 'Alpha', alt: { ...rec, title: 'Beta' }, keptSide: 'local' }]);
+  const panel = page.locator('#merge-review');
+  await expect(panel).toBeVisible();
+
+  // an ordinary local edit (no Escape: that closes the panel by design)
+  await page.click('#addCard');
+  await page.keyboard.type('Unrelated');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  await panel.locator('.mr-choice', { hasText: 'Other device' }).click();
+  await expect(page.locator(`.node.card[data-id="${id}"] .card-title`)).toHaveText('Beta');
+  await expect(panel).toBeVisible();
+});
