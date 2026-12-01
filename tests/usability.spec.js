@@ -3709,6 +3709,23 @@ test('"Keep this device" keeps edits Drive received while the prompt was open', 
   await expect(page.locator('.node[data-id="theirs"]')).toHaveCount(0);
 });
 
+// A request that finds the token expired (a long sync outliving its margin)
+// used to ask for an INTERACTIVE token from a timer, with no gesture to allow
+// the popup. It must fail fast with the same signal as a rejected token.
+test('a Drive request with an expired token asks to reconnect instead of prompting', { tag: '@boards' }, async ({ page }) => {
+  await page.route(/accounts\.google\.com/, (r) => r.abort());   // stay network-clean either way
+  await page.addInitScript(() => {
+    sessionStorage.setItem('whiteboard:drive:tok', JSON.stringify({ t: 'old', e: Date.now() - 1000 }));
+    localStorage.setItem('whiteboard:drive:opted', '1');
+  });
+  await page.reload();
+  const res = await page.evaluate(async () => {
+    try { await window.__wb_drive.getMeta('file1'); return 'resolved'; }
+    catch (e) { return { rejected: !!e.authRejected }; }
+  });
+  expect(res).toEqual({ rejected: true });   // the reconnect signal, not a popup attempt
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom

@@ -366,7 +366,7 @@ same state as an expired session), so the existing gesture-based reconnect
 takes over. A small shared `driveFetch()` wrapper would also remove the
 repeated header and error boilerplate across the 12 functions.
 
-### 4.3 — Low: a token that expires mid-sync opens a sign-in popup with no click to allow it
+### 4.3 — Low: a token that expires mid-sync opens a sign-in popup with no click to allow it · ✅ FIXED
 
 `authed()` (`app.js:609`) falls back to `connect(true)`, which is the
 *interactive* request. The sync tick only checks `isConnected()` when it

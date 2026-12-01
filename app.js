@@ -666,9 +666,17 @@
       clearToken();
     }
 
+    // Requests never ask for a token themselves. They run from timers (the sync
+    // tick, a long image upload outliving the token's 60 s margin), where an
+    // interactive request has no user gesture: the browser blocks the popup and
+    // the user saw an auth failure instead of the reconnect state. Fail fast
+    // with the same signal a rejected token gives, so callers show "reconnect";
+    // only a click (Connect / the reconnect chip) calls connect() itself.
     async function authed() {
       if (tokenValid()) return accessToken;
-      return connect(true);
+      const err = new Error('Drive sign-in expired');
+      err.authRejected = true;
+      throw err;
     }
 
     // Every Drive request goes through here: it attaches the token, and a 401
