@@ -796,7 +796,8 @@ rectangle even when the picture is a hexagon.
   position and its connections too, where a placeholder says what happened.
 - **GC runs only at boot** (`collectUnusedAssets`): undo history references
   assets the live board has dropped, and the undo stacks are empty before the
-  first edit. It counts `whiteboard:base:*` as references too — a base is what
+  first edit — in THIS tab. Another open tab's aren't, so the GC skips the
+  boot entirely when another tab answers a `BroadcastChannel` ping. It counts `whiteboard:base:*` as references too — a base is what
   lets a merge resurrect a deleted card, so reaping its image would turn
   "merged" into "merged, but the picture is gone" — and skips anything younger
   than `ASSET_GC_GRACE_MS`.

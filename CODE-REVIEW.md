@@ -274,7 +274,7 @@ not edits to the same board. Two smaller effects:
 equals what was read; otherwise skip the card and let the next load retry. Or
 do the whole hoist before first render for boards that need it.
 
-### 3.3 — Medium: another tab's startup can delete images this tab can still undo back to
+### 3.3 — Medium: another tab's startup can delete images this tab can still undo back to · ✅ FIXED (a frozen tab is still exposed)
 
 `collectUnusedAssets` runs at boot and reaps any asset that no **saved** board
 or merge base mentions. The comment's reasoning ("undo stacks are empty before

@@ -509,7 +509,25 @@
     renderAll();
   }
 
+  // "Nothing references it" is judged from SAVED boards, but another open tab
+  // can still hold an image in its undo history or copy clipboard — delete a
+  // card there, boot here, and its Undo came back with the bytes gone. So the
+  // GC stands down whenever another tab answers; a later lone boot reaps.
+  // A tab the browser has frozen can't answer: that rare case stays exposed.
+  const tabChannel = 'BroadcastChannel' in window ? new BroadcastChannel('whiteboard:tabs') : null;
+  if (tabChannel) tabChannel.addEventListener('message', (e) => { if (e.data === 'ping') tabChannel.postMessage('pong'); });
+  function anotherTabAlive(ms = 500) {
+    if (!tabChannel) return Promise.resolve(false);
+    return new Promise((res) => {
+      const done = (v) => { clearTimeout(t); tabChannel.removeEventListener('message', on); res(v); };
+      const on = (e) => { if (e.data === 'pong') done(true); };
+      const t = setTimeout(done, ms, false);
+      tabChannel.addEventListener('message', on);
+      tabChannel.postMessage('ping');   // a channel never hears its own posts
+    });
+  }
   async function collectUnusedAssets() {
+    if (await anotherTabAlive()) return;
     const referenced = referencedAssetIds();
     const now = Date.now();
     for (const id of await ASSETS.ids()) {

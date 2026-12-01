@@ -1233,6 +1233,35 @@ test('the boot GC reaps unreferenced assets and keeps referenced ones', { tag: '
   expect(await assetExists(page, 'a_inabody01')).toBe(true);
 });
 
+// Another open tab may still hold an image in its undo history, so a boot GC
+// while that tab lives could delete bytes its Undo will need.
+test('the boot GC stands down while another tab is open', { tag: '@boards' }, async ({ page, context }) => {
+  await page.waitForTimeout(3000);          // this tab's own boot GC (alone, so it runs) finishes first
+  await page.evaluate(() => new Promise((res, rej) => {
+    const req = indexedDB.open('whiteboard', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+    };
+    req.onsuccess = () => {
+      const t = req.result.transaction('assets', 'readwrite');
+      t.objectStore('assets').put({ id: 'a_undoheld01', blob: new Blob(['x'], { type: 'image/png' }), w: 4, h: 3, added: 0 });
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    };
+    req.onerror = () => rej(req.error);
+  }));
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.waitForTimeout(3000);       // well past the idle-scheduled GC
+  expect(await assetExists(second, 'a_undoheld01')).toBe(true);
+
+  await page.close();                       // now the only tab: its next boot reaps
+  await second.reload();
+  await expect.poll(() => assetExists(second, 'a_undoheld01'), { timeout: 15000 }).toBe(false);
+  await second.close();
+});
+
 // An unreadable board used to open blank, and the first edit saved over the
 // original. Its bytes must survive somewhere, and the user must be told.
 const UNREADABLE = '{"schema":1,"cards":{"c1":{"title":"lost?","body":"<img data-asset=\\"a_incorrupt1\\">"';
