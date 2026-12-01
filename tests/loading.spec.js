@@ -115,6 +115,63 @@ test('the idle prefetch waits rather than steal the caret from a card', { tag: '
   await expect(page.locator('.node.iframe-node iframe')).toHaveAttribute('src', GRABBY_URL, { timeout: 8000 });
 });
 
+// The same guard must hold while the caret is INSIDE an embed: the page then
+// only sees the <iframe> as its active element, so a text-field check alone
+// let the next queued embed load mid-pause and pull the caret out of it.
+// Setup: the queue's first prefetch is held at the network, the user starts
+// typing in a visible embed, then the held one finishes — the queue must NOT
+// move on to the focus-grabbing one behind it. The visible embed autofocuses
+// itself on load, which alone must not hold the queue (f_first still starts).
+test('the idle prefetch waits rather than steal the caret from another embed', { tag: '@frames' }, async ({ page }) => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/fixtures/embed.html?n=2', async (route) => { await held; await route.continue(); });
+  const typingUrl = GRABBY_URL + '?n=1', firstUrl = EMBED_URL + '?n=2', grabUrl = GRABBY_URL + '?n=3';
+  await page.evaluate(([a, b, c]) => {
+    const id = 'b_embedfocus';
+    const content = {
+      schema: 1, version: 2, viewport: { x: 0, y: 0, zoom: 1 }, cards: {}, connections: {},
+      iframes: {
+        f_typing: { x: 100, y: 150, w: 480, h: 320, src: a, logicalWidth: 1440 },
+        f_first: { x: -500, y: 150, w: 400, h: 300, src: b, logicalWidth: 1440 },   // nearest: prefetched first
+        f_grab: { x: -950, y: 150, w: 400, h: 300, src: c, logicalWidth: 1440 },
+      },
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Embed focus', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  }, [typingUrl, firstUrl, grabUrl]);
+  await page.reload({ waitUntil: 'domcontentloaded' });        // `load` would wait on the held embed
+  const typingNode = page.locator('.node[data-id="f_typing"]');
+  await expect(typingNode.locator('iframe')).toHaveAttribute('src', typingUrl);   // on screen → loads
+  await expect(page.locator('.node[data-id="f_first"] iframe')).toHaveAttribute('src', firstUrl);  // prefetch in flight
+  const grab = page.locator('.node[data-id="f_grab"] iframe');
+  expect(await grab.getAttribute('src')).toBeNull();          // queued behind it
+
+  // type inside the visible embed
+  await typingNode.dblclick();                                 // interact mode
+  await expect(typingNode).toHaveClass(/interactive/);
+  const field = page.frameLocator('.node[data-id="f_typing"] iframe').locator('#grab');
+  await field.click();
+  await page.keyboard.type('mid');
+  expect(await page.evaluate(() => document.activeElement.tagName)).toBe('IFRAME');
+
+  release();                                                   // the in-flight prefetch completes
+  await page.waitForTimeout(2500);                             // idle: the next prefetch would fire here
+  expect(await grab.getAttribute('src')).toBeNull();           // held, because we're typing
+  await page.keyboard.type('-sentence');
+  await expect(field).toHaveValue('mid-sentence');             // the caret never left
+
+  // held, not dropped — leaving interact mode resumes it, even though the
+  // iframe keeps focus (a canvas pan exits the mode without moving focus)
+  await page.evaluate(() => document.getElementById('viewport').dispatchEvent(new WheelEvent('wheel',
+    { deltaX: 0, deltaY: 1, clientX: 900, clientY: 650, bubbles: true, cancelable: true })));
+  await expect(typingNode).not.toHaveClass(/interactive/);
+  await expect(grab).toHaveAttribute('src', grabUrl, { timeout: 8000 });
+});
+
 // ════════════════════════════════════════════════════════════════════════
 //  NODE HYDRATION — cards/buttons/frames defer too: first paint renders
 //  what's near the viewport, the rest materializes in idle chunks. Code

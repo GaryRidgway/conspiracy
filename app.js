@@ -4124,6 +4124,9 @@
     interactiveId = on ? id : null;
     const el = nodeEls.get(id);
     if (el) el.classList.toggle('interactive', on);
+    // leaving interact mode needn't move focus out of the iframe, so no
+    // focusout will resume the prefetch textFocused() was holding for it
+    if (!on) drainIdlePrefetch();
   }
 
   // Drop out of interact mode — called on any canvas gesture (pan, wheel,
@@ -4284,9 +4287,16 @@
   // would reach in and take the caret out of the card they were mid-sentence in.
   // Prefetching is a nicety; the caret is not. Hold the queue while any text
   // field has focus — nothing is dropped, and the focusout below drains it.
+  // An embed in interact mode counts too: its <iframe> is all the page sees
+  // (we can't look inside a cross-origin document for a text field), and
+  // typing in one embed is exactly when another's autofocus would steal the
+  // caret. Interact mode, not mere iframe focus: an embed that autofocused
+  // ITSELF on load holds focus without the user typing, and must not stall
+  // the queue. setInteractive drains it when the mode ends.
   const textFocused = () => {
     const ae = document.activeElement;
-    return !!ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+    return !!ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' ||
+                    (ae.tagName === 'IFRAME' && !!ae.closest('.iframe-node.interactive')));
   };
   // Deferred a tick: focusout fires BEFORE focus lands, so activeElement is
   // still the field we're waiting on until the current task finishes.

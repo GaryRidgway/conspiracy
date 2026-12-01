@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 34 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 35 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -747,7 +747,7 @@ Playwright; 8.7–8.8 are from reading the code.
 
 **Fix:** in `safeNavUrl`, return `''` unless `typeof u === 'string'`.
 
-### 8.2 — Medium: an off-screen embed loading in the background steals the caret from an embed you're typing in — **confirmed**
+### 8.2 — Medium: an off-screen embed loading in the background steals the caret from an embed you're typing in — **confirmed** · ✅ FIXED
 
 - The background-loading guard `textFocused()` (`app.js:4107`) checks only
   the page's own focused element. While you're typing in a field *inside* an
