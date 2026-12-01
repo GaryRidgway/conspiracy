@@ -381,7 +381,7 @@ browser blocks it, and the user sees an auth failure instead of the normal
 error that the sync code already knows how to display. Only button handlers
 should ask interactively.
 
-### 4.4 — Low: the Google sign-in script can be loaded twice
+### 4.4 — Low: the Google sign-in script can be loaded twice · ✅ FIXED
 
 `ensureGis` (`app.js:533`) checks `gisLoaded`, which is set only *after* the
 script loads. Two callers arriving during the first load (e.g. the warmup and
@@ -391,7 +391,7 @@ harmless today, but GIS doesn't promise to be safe to load twice.
 **Fix:** cache the load *promise* (as `open()` does for IndexedDB) instead of
 a boolean.
 
-### 4.5 — Low: the Drive file picker can hang if its library fails to load
+### 4.5 — Low: the Drive file picker can hang if its library fails to load · ✅ FIXED
 
 `ensurePicker` (`app.js:771`) waits on `gapi.load('picker', { callback })`
 with no `onerror`/`timeout`, so a failed load never settles. The "Open from

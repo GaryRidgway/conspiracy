@@ -557,7 +557,6 @@
     const BOUNDARY = '-=-=-whiteboard' + Math.random().toString(36).slice(2);
     const TOKEN_CACHE = 'whiteboard:drive:tok';
     let tokenClient = null, accessToken = null, tokenExpiry = 0;
-    let gisLoaded = false;
     let pendingAuth = null;   // resolver for the in-flight connect(); see connect()
     let inFlight = null;      // …and the promise every concurrent caller shares
 
@@ -590,10 +589,14 @@
         document.head.appendChild(s);
       });
     }
-    async function ensureGis() {
-      if (gisLoaded) return;
-      await loadScript('https://accounts.google.com/gsi/client');
-      gisLoaded = true;
+    // Cache the load PROMISE, not a done-flag: two callers arriving during the
+    // first load (the warmup and a Connect click) both appended the script, and
+    // GIS doesn't promise to survive initializing twice. A failure clears it so
+    // a later attempt (back online) can retry.
+    let gisLoad = null;
+    function ensureGis() {
+      if (!gisLoad) gisLoad = loadScript('https://accounts.google.com/gsi/client').catch((e) => { gisLoad = null; throw e; });
+      return gisLoad;
     }
 
     // Request (or silently refresh) an access token. `interactive` shows the
@@ -848,12 +851,22 @@
 
     // Google Picker — lets the user choose a board file (including ones shared
     // with them; drive.file then grants this app access to just that file).
-    let pickerReady = false;
-    async function ensurePicker() {
-      if (pickerReady) return;
-      await loadScript('https://apis.google.com/js/api.js');
-      await new Promise((resolve) => gapi.load('picker', { callback: resolve }));
-      pickerReady = true;
+    // Same promise caching as ensureGis. gapi.load gets onerror/ontimeout too:
+    // with only a callback, a failed load never settled and "Open from Drive"
+    // waited forever with no message.
+    let pickerLoad = null;
+    function ensurePicker() {
+      if (!pickerLoad) {
+        pickerLoad = loadScript('https://apis.google.com/js/api.js')
+          .then(() => new Promise((resolve, reject) => gapi.load('picker', {
+            callback: resolve,
+            onerror: () => reject(new Error('Google Picker failed to load')),
+            timeout: 15000,
+            ontimeout: () => reject(new Error('Google Picker timed out loading')),
+          })))
+          .catch((e) => { pickerLoad = null; throw e; });
+      }
+      return pickerLoad;
     }
     // Resolves to { id, name } of the picked file, or null if cancelled.
     // The Cloud project number, needed so the Picker actually grants this app

@@ -3726,6 +3726,32 @@ test('a Drive request with an expired token asks to reconnect instead of prompti
   expect(res).toEqual({ rejected: true });   // the reconnect signal, not a popup attempt
 });
 
+// Two callers during the first load (warmup + a Connect click) both appended
+// the GIS script; the load promise is shared now.
+test('the Google sign-in script loads once for concurrent callers', { tag: '@boards' }, async ({ page }) => {
+  await page.route(/accounts\.google\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
+  await page.evaluate(() => { window.__wb_drive.warmup(); window.__wb_drive.warmup(); });
+  await expect.poll(() => page.locator('script[src*="accounts.google.com/gsi"]').count()).toBe(1);
+  await page.waitForTimeout(200);
+  expect(await page.locator('script[src*="accounts.google.com/gsi"]').count()).toBe(1);
+});
+
+// gapi.load got only a callback, so a failed Picker load never settled and
+// "Open from Drive" hung with no message.
+test('a Picker library that fails to load rejects instead of hanging', { tag: '@boards' }, async ({ page }) => {
+  await page.route(/apis\.google\.com\/js\/api\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript',
+    body: 'window.gapi = { load: (name, cfg) => setTimeout(() => cfg && cfg.onerror && cfg.onerror(), 10) };' }));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('whiteboard:drive:tok', JSON.stringify({ t: 'stub-token', e: Date.now() + 3600e3 }));
+  });
+  await page.reload();
+  const res = await page.evaluate(() => Promise.race([
+    window.__wb_drive.pickFile().then(() => 'resolved', () => 'rejected'),
+    new Promise((r) => setTimeout(() => r('hung'), 3000)),
+  ]));
+  expect(res).toBe('rejected');
+});
+
 // A board saved before the folder layout is a bare file. Opening it moves that
 // file into a new folder — same file id, so every sync watermark survives — and
 // the move's version bump has to be recorded or the next tick reads a phantom
