@@ -8,8 +8,8 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. All 11 "fix first" items below
-are fixed.
+Medium-High, 24 Medium and 35 Low. 31 are fixed so far, including all
+11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
 
