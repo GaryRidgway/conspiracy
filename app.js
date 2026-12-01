@@ -4441,7 +4441,10 @@
   // an opaque origin (can't touch us) but can host phishing, so block them too.
   // Returns the URL if safe, else '' — callers treat '' as "don't navigate".
   function safeNavUrl(u) {
-    return /^https?:\/\//i.test((u || '').trim()) ? u : '';
+    // Records come from imports and shared boards unvalidated; a non-string
+    // src threw here mid-render and aborted the rest of boot.
+    if (typeof u !== 'string') return '';
+    return /^https?:\/\//i.test(u.trim()) ? u : '';
   }
 
   function createIframe(worldX, worldY, src) {

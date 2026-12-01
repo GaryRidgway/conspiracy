@@ -1075,6 +1075,30 @@ test('a pull that deletes a node still waiting to draw applies cleanly', { tag: 
   await expect(page.locator('.node[data-id="far0"]')).toHaveCount(0);
 });
 
+// Imported and shared boards aren't validated record by record; an embed whose
+// src wasn't a string threw mid-render and cut boot short (no arrows, no undo
+// baseline, no Drive sync).
+test('an embed whose saved URL is not text does not stop startup', { tag: '@frames' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: { a: { x: 100, y: 100, title: 'A', body: '' }, b: { x: 500, y: 100, title: 'B', body: '' } },
+      connections: { c1: { from: 'a', to: 'b' } },
+      iframes: { f_bad: { x: 100, y: 400, w: 480, h: 320, src: 5, logicalWidth: 1440 } },
+    }));
+  });
+  await page.reload();
+  await expect(page.locator('.node.iframe-node')).toHaveCount(1);
+  await page.click('#zoomFit');   // in view, so it would load if it had a URL
+  await expect(page.locator('.node.iframe-node iframe:not([src=""])[src]')).toHaveCount(0);
+  await expect(page.locator('#connections g.conn')).toHaveCount(1);
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.node.card')).toHaveCount(3);
+  await page.click('#undoBtn');
+  await expect(page.locator('.node.card')).toHaveCount(2);
+});
+
 test('iframes too small on screen stay unloaded until fit/zoomed', { tag: '@frames' }, async ({ page }) => {
   await page.evaluate((url) => {
     localStorage.setItem('whiteboard', JSON.stringify({
