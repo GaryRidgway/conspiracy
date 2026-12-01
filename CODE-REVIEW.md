@@ -248,7 +248,7 @@ runs. Use `new DOMParser().parseFromString(html, 'text/html').body`, or a
 call `sanitizeHtml` first or use the same inert parse. Add a test that seeds
 an `onerror` body and asserts it never fires and no request is made.
 
-### 3.2 — Medium: upgrading a board's old inline images can overwrite edits you make meanwhile
+### 3.2 — Medium: upgrading a board's old inline images can overwrite edits you make meanwhile · ✅ FIXED
 
 `migrateInlineImages` runs **after** the board is on screen and `await`s once
 per image (decode, size, IndexedDB write). For each card,

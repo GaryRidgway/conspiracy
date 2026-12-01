@@ -477,12 +477,31 @@
   // migrateLegacyDockMembers instead — bump the version so Drive picks up the
   // new form, write it, re-baseline undo.
   async function migrateInlineImages(id, content) {
-    const moved = await extractInlineImages(content).catch(() => 0);
+    // Work on a copy. This runs after first paint and awaits per image, so the
+    // user can edit a card meanwhile; writing back text read before the awaits
+    // overwrote that edit. Each card is applied only if it's still exactly what
+    // we started from — an edited one keeps its data URIs and retries next open.
+    const before = JSON.parse(JSON.stringify((content && content.cards) || {}));
+    const work = { cards: JSON.parse(JSON.stringify(before)) };
+    const moved = await extractInlineImages(work).catch(() => 0);
     if (!moved) return;
     // Board switched while we were decoding: that content object is orphaned
     // (a switch back re-reads localStorage), so drop it. The next open retries,
     // and the assets already written get reaped as unreferenced.
     if (id !== currentBoardId || content !== board) return;
+    const ae = document.activeElement;
+    let applied = 0;
+    for (const [cid, next] of Object.entries(work.cards)) {
+      const was = before[cid], live = board.cards[cid];
+      if (!live || valueEqual(next, was) || !valueEqual(live, was)) continue;
+      // focused but not yet edited: renderCard won't touch a focused field, so
+      // the next keystroke would save the data URIs straight back — skip it
+      const el = nodeEls.get(cid);
+      if (el && ae && el.contains(ae)) continue;
+      board.cards[cid] = next;
+      applied++;
+    }
+    if (!applied) return;
     board.version++;
     saveBoardContent(id, board);
     lastContent = contentSnapshot();   // a migration is not an undoable edit

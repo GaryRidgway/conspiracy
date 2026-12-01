@@ -1111,6 +1111,44 @@ test('a legacy inline image migrates out of the board JSON on open', { tag: '@bo
   await expect.poll(() => img.getAttribute('src')).toMatch(/^blob:/);
 });
 
+// The migration runs after first paint and awaits per image, so a card can be
+// edited mid-flight. It used to write back the text it read before the awaits.
+test('typing in a card while its inline images migrate keeps the typing', { tag: '@boards' }, async ({ page }) => {
+  const uri = await makeDataUri(page);
+  await page.evaluate((u) => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const content = JSON.parse(localStorage.getItem(key));
+    content.cards['c_legacyimg'] = { x: 120, y: 140, title: 'shot', body: '<p>before</p><img src="' + u + '">' };
+    localStorage.setItem(key, JSON.stringify(content));
+  }, uri);
+  // hold the migration's image decode (imageSize) until the test releases it
+  await page.addInitScript(() => {
+    const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    const held = [];
+    window.__heldImages = held;
+    window.__releaseImages = () => { for (const [el, v] of held.splice(0)) desc.set.call(el, v); window.__holdImages = false; };
+    window.__holdImages = true;
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      configurable: true, get() { return desc.get.call(this); },
+      set(v) { if (window.__holdImages && String(v).startsWith('data:image/')) held.push([this, v]); else desc.set.call(this, v); },
+    });
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.__heldImages.length)).toBeGreaterThan(0);
+
+  const body = page.locator('.node.card[data-id="c_legacyimg"] .card-body');
+  await body.locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await page.evaluate(() => window.__releaseImages());
+  await page.waitForTimeout(500);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await storedBoard(page)).toContain('before typed');
+  await expect(body).toContainText('before typed');
+});
+
 // An export has to be self-contained — it's opened on a machine with no store
 // of ours — so it inlines the bytes again, and importing one unpacks them.
 test('export inlines image bytes; importing one puts them back in the store', { tag: '@boards' }, async ({ page }) => {
