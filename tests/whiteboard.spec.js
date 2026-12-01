@@ -1099,6 +1099,28 @@ test('an embed whose saved URL is not text does not stop startup', { tag: '@fram
   await expect(page.locator('.node.card')).toHaveCount(2);
 });
 
+// Chrome blurs a focused element when it's removed. A merge deleting the card
+// whose title was being edited used to run the rename's commit against the
+// deleted record, throw, and cut the rest of that merge short.
+test('a sync that deletes the card being renamed applies cleanly', { tag: ['@cards', '@boards'] }, async ({ page }) => {
+  const card = await makeCardAt(page, 300, 300, { title: 'Old' });
+  const id = await card.getAttribute('data-id');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await card.locator('.card-title').dblclick();
+  await page.keyboard.type('New');
+  await page.evaluate((cid) => {
+    const bid = localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem('whiteboard:board:' + bid));
+    delete b.cards[cid];
+    b.cards.c_arrived = { x: 600, y: 300, title: 'Arrived', body: '' };
+    b.version += 5;
+    window.__wb_applyPulledBoard(bid, b, null);
+  }, id);
+  await expect(page.locator(`.node[data-id="${id}"]`)).toHaveCount(0);
+  await expect(page.locator('.node[data-id="c_arrived"]')).toBeVisible();
+  await expect(page.locator('#saveState')).toHaveText('saved');
+});
+
 test('iframes too small on screen stay unloaded until fit/zoomed', { tag: '@frames' }, async ({ page }) => {
   await page.evaluate((url) => {
     localStorage.setItem('whiteboard', JSON.stringify({

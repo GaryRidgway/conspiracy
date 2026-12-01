@@ -1934,6 +1934,12 @@
     });
     labelEl.addEventListener('blur', () => {
       labelEl.removeAttribute('contenteditable');
+      // Removed from the page mid-rename (a merge deleted or pinned the node,
+      // and Chrome blurs on removal): don't commit. The record may be gone —
+      // writing its title threw and cut the reconcile short — and if it isn't,
+      // a commit in the middle of a reconcile is wrong anyway. onInput already
+      // saved every keystroke up to here.
+      if (!labelEl.isConnected) return;
       if (onCommit) onCommit(labelEl.textContent.trim());
     });
   }
@@ -2149,8 +2155,8 @@
 
     // Title: double-click to rename (shared with iframe titles); Enter → body.
     makeRenamable(titleEl, {
-      onInput: (v) => { board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
-      onCommit: (v) => { board.cards[id].title = v; commit(); },
+      onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+      onCommit: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit(); },
       onEnter: () => bodyEl.focus(),
     });
     bodyEl.addEventListener('input', () => saveCardBody(id, bodyEl));
@@ -3444,8 +3450,8 @@
       startNodeDrag(id, el, e);
     });
     makeRenamable(nameEl, {
-      onInput: (v) => { board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
-      onCommit: (v) => { board.cards[id].title = v; renderFrameNode(id); commit(); },
+      onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+      onCommit: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; renderFrameNode(id); commit(); },
     });
     el.querySelector('.copy-link').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3755,8 +3761,9 @@
 
     const labelEl = el.querySelector('.image-label');
     makeRenamable(labelEl, {
-      onInput: (v) => { board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+      onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
       onCommit: (v) => {
+        if (!board.cards[id]) return;
         // Absent, not empty: the label doubles as the image's alt text, and an
         // empty string is the correct alt for a decorative image.
         if (v) board.cards[id].title = v; else delete board.cards[id].title;
@@ -4403,8 +4410,9 @@
     // Title: double-click to rename (shared with card titles).
     const labelEl = el.querySelector('.iframe-label');
     makeRenamable(labelEl, {
-      onInput: (v) => { board.iframes[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+      onInput: (v) => { if (!board.iframes[id]) return; board.iframes[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
       onCommit: (v) => {
+        if (!board.iframes[id]) return;
         board.iframes[id].title = v;
         labelEl.textContent = v || labelFor(board.iframes[id].src);
         commit();

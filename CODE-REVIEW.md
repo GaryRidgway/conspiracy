@@ -563,7 +563,7 @@ window as the frame (`inDock(cid) === inDock(frameId)`) and skip region-tab
 owners. Apply the dock exclusions **after** expanding. Same in
 `nudgeSelection`.
 
-### 6.2 — Medium: renaming a card while another tab or Drive deletes it throws and cuts the merge short — **confirmed**
+### 6.2 — Medium: renaming a card while another tab or Drive deletes it throws and cuts the merge short — **confirmed** · ✅ FIXED
 
 - If you're editing a card's title when a merge removes that card,
   `reconcileToBoard` removes the focused element (`app.js:5343`). Chrome fires
