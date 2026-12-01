@@ -19,7 +19,7 @@ Medium-High, 24 Medium and 35 Low. One is fixed so far (3.1).
 | 5.1 | ✅ Fixed: switching boards during "Save to Drive" linked the wrong board to the Drive file |
 | 5.2 | ✅ Fixed: "Open from Drive" on a board you already have discarded local changes, or pushed stale content over Drive |
 | 2.1 | ✅ Fixed: upgrading a pre-library board deleted it when storage was full |
-| 9.1 | Switching boards while a big board is still loading throws and half-finishes the switch |
+| 9.1 | ✅ Fixed: switching boards while a big board was still loading threw and half-finished the switch |
 | 10.1 | Escape stops working for the session after reopening the context menu from the keyboard |
 | 4.1 | Boards with more than 1,000 images re-upload images on every sync |
 | 8.1 | An embed whose URL isn't text stops startup partway (and blocks sync repair) |
@@ -836,7 +836,7 @@ encloses it. The pinch hand-off is fine. (The main-canvas wheel and
 double-click handlers sit near `app.js:6033`, so they're covered in
 section 10.)
 
-### 9.1 — High: switching boards while a big board is still loading throws and leaves the switch half-done — **confirmed**
+### 9.1 — High: switching boards while a big board is still loading throws and leaves the switch half-done — **confirmed** · ✅ FIXED
 
 - **What happens:** `reconcileToBoard()` never removes ids from `pendingNodes`
   (nodes waiting to be drawn) that are no longer on the board. At the end it

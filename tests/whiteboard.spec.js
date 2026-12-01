@@ -1029,6 +1029,52 @@ test('a pre-library board whose upgrade cannot be saved is kept for next time', 
   expect(await page.evaluate(() => localStorage.getItem('whiteboard'))).toBe(legacy);
 });
 
+// Off-screen nodes draw lazily, a slice per idle callback (300 ms timers on
+// Safari, so a big board takes seconds). Ids still waiting from the OLD
+// content used to throw in queueHydration and abort a board switch or merge.
+async function bootWithUndrawnCards(page) {
+  await page.evaluate(() => {
+    const cards = {};
+    for (let i = 0; i < 30; i++) cards['far' + i] = { x: 20000 + i * 300, y: 20000, title: 'far ' + i, body: '' };
+    localStorage.clear();
+    localStorage.setItem('whiteboard', JSON.stringify({ schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 }, cards, iframes: {}, connections: {} }));
+  });
+  // idle slices never come, so the far cards stay pending
+  await page.addInitScript(() => { window.requestIdleCallback = () => 0; });
+  await page.reload();
+  await expect(page.locator('.node[data-id="far0"]')).toHaveCount(0);
+}
+
+test('switching boards while far-off nodes are still drawing finishes the switch', { tag: '@boards' }, async ({ page }) => {
+  await bootWithUndrawnCards(page);
+  await page.click('#boardMenuBtn');
+  await page.click('#newBoardBtn');
+  const id = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  await expect(page.locator('#board-name')).toHaveText('Board 2');
+  await expect(page).toHaveURL(new RegExp('board=' + id));
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#undoBtn')).toBeEnabled();
+  await page.click('#undoBtn');
+  await expect(page.locator('.node.card')).toHaveCount(0);
+});
+
+test('a pull that deletes a node still waiting to draw applies cleanly', { tag: ['@boards', '@undo'] }, async ({ page }) => {
+  await bootWithUndrawnCards(page);
+  await page.evaluate(() => {
+    const id = localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem('whiteboard:board:' + id));
+    delete b.cards.far0;
+    b.cards.near = { x: 100, y: 100, title: 'near', body: '' };
+    b.version++;
+    window.__wb_applyPulledBoard(id, b, null);
+  });
+  await expect(page.locator('.node[data-id="near"]')).toBeVisible();
+  await page.click('#zoomFit');   // hydrates everything still pending
+  await expect(page.locator('.node[data-id="far1"]')).toHaveCount(1);
+  await expect(page.locator('.node[data-id="far0"]')).toHaveCount(0);
+});
+
 test('iframes too small on screen stay unloaded until fit/zoomed', { tag: '@frames' }, async ({ page }) => {
   await page.evaluate((url) => {
     localStorage.setItem('whiteboard', JSON.stringify({

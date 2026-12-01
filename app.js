@@ -4832,6 +4832,7 @@
       }
     }
     selectedNodes.delete(id);
+    pendingNodes.delete(id);                  // queueHydration reads every pending record
   }
 
   // Delete `ids` as one undo step. When items outside the set link INTO it,
@@ -5321,6 +5322,7 @@
   function queueHydration() {
     const cx = innerWidth / 2, cy = innerHeight / 2;
     const z = board.viewport.zoom;
+    for (const id of [...pendingNodes]) if (!getNode(id)) pendingNodes.delete(id);
     hydrateOrder = [...pendingNodes].map((id) => {
       const g = estGeom(getNode(id).data);
       const fx = (g.x + g.w / 2) * z + board.viewport.x;
@@ -5394,6 +5396,12 @@
     }
     for (const id of [...connEls.keys()]) {
       if (!board.connections[id]) removeConnEntry(id);
+    }
+    // Ids still waiting to draw from the OLD content (a board switch mid-
+    // hydration, a merge deleting an undrawn node) have no record any more;
+    // queueHydration below would read them and throw, aborting the caller.
+    for (const id of [...pendingNodes]) {
+      if ((!board.cards[id] && !board.iframes[id]) || isPinned(id)) pendingNodes.delete(id);
     }
     // existing nodes update in place (undo/redo touches few); only NEW
     // off-screen nodes defer — e.g. switching to a big board hydrates lazily
