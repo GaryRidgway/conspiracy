@@ -165,3 +165,74 @@ test('one-finger card drag moves the card and commits', { tag: '@touch' }, async
   const again = page.locator(`.node.card[data-id="${id}"]`);
   expect(await nodePos(again)).toEqual(after);
 });
+
+// ── A canvas button used to run its link on its own pointerup, which the
+//    touch layer's gesture cancel (a window-level pointercancel) and click
+//    squelch never reach. So a long-press opened the menu AND flew away on
+//    lift; a Ctrl+click (macOS right-click) did the same. These dispatch the
+//    lift and click at the button itself, as a real browser does. ──
+async function seedLinkedButton(page) {
+  await page.evaluate(() => {
+    const id = 'b_btn';
+    const content = {
+      schema: 1, version: 2, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        c_btn: { x: 400, y: 300, title: 'Go', kind: 'button', action: { type: 'node', target: 'c_far' } },
+        c_far: { x: 4000, y: 3000, title: 'Far away', body: '' },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Button', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  const btn = page.locator('.btn-node[data-id="c_btn"]');
+  await expect(btn).toBeVisible();
+  const b = await btn.boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+// the lift and its click land on the element under the finger
+const liftAt = (page, x, y, opts = {}) => page.evaluate(([x, y, opts]) => {
+  const t = document.elementFromPoint(x, y);
+  const common = { clientX: x, clientY: y, bubbles: true, cancelable: true, ctrlKey: !!opts.ctrl };
+  t.dispatchEvent(new PointerEvent('pointerup', { ...common, pointerId: opts.id || 1, pointerType: opts.type || 'touch', button: 0, buttons: 0 }));
+  t.dispatchEvent(new MouseEvent('click', { ...common, button: 0 }));
+}, [x, y, opts]);
+
+test('long-press on a linked button opens its menu without running the link', { tag: '@touch' }, async ({ page }) => {
+  const p = await seedLinkedButton(page);
+  const before = await worldTransform(page);
+  await touch(page, 'pointerdown', 1, p.x, p.y);
+  await page.waitForTimeout(650);                        // > LONG_PRESS_MS
+  await expect(page.locator('#context-menu')).toBeVisible();
+  await liftAt(page, p.x, p.y);
+  await page.waitForTimeout(700);                        // a fly-to would have started by now
+  expect(await worldTransform(page)).toBe(before);
+  await expect(page.locator('#context-menu')).toBeVisible();
+});
+
+test('Ctrl+click on a linked button opens its menu without running the link', { tag: '@touch' }, async ({ page }) => {
+  const p = await seedLinkedButton(page);
+  const before = await worldTransform(page);
+  await page.evaluate(([x, y]) => {
+    const t = document.elementFromPoint(x, y);
+    const common = { clientX: x, clientY: y, bubbles: true, cancelable: true, ctrlKey: true, button: 0 };
+    t.dispatchEvent(new PointerEvent('pointerdown', { ...common, pointerId: 1, pointerType: 'mouse', buttons: 1 }));
+    t.dispatchEvent(new MouseEvent('contextmenu', common));
+  }, [p.x, p.y]);
+  await expect(page.locator('#context-menu')).toBeVisible();
+  await liftAt(page, p.x, p.y, { ctrl: true, type: 'mouse' });
+  await page.waitForTimeout(700);
+  expect(await worldTransform(page)).toBe(before);
+});
+
+test('a tap on a linked button still runs the link', { tag: '@touch' }, async ({ page }) => {
+  const p = await seedLinkedButton(page);
+  const before = await worldTransform(page);
+  await touch(page, 'pointerdown', 1, p.x, p.y);
+  await liftAt(page, p.x, p.y);
+  await expect.poll(() => worldTransform(page)).not.toBe(before);
+});

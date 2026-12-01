@@ -2299,7 +2299,12 @@
       if (rootEl) startNodeDrag(rootId, rootEl, e);
       else startNodeDrag(id, el, e);
     });
-    el.addEventListener('pointerup', (e) => {
+    // Run on `click`, not pointerup: a touch gesture that claims the press
+    // (long-press menu, pinch) cancels it with a window-level pointercancel and
+    // a click squelch, neither of which a pointerup listener here would see.
+    // A menu opened from this press (long-press, macOS Ctrl+click) ends it too.
+    el.addEventListener('contextmenu', () => { down = null; });
+    el.addEventListener('click', (e) => {
       if (!down) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
       const shift = down.shift;

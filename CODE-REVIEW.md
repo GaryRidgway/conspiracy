@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 32 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 33 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -633,7 +633,7 @@ chips, the dock-membership write-back, undock placement, framing docked
 targets, and the link picker skipping pinned nodes. The reviewer confirmed
 7.1–7.5 with Playwright.
 
-### 7.1 — Medium: a long-press on a canvas button opens its menu **and** runs its link — **confirmed**
+### 7.1 — Medium: a long-press on a canvas button opens its menu **and** runs its link — **confirmed** · ✅ FIXED
 
 - On touch, holding a canvas button opens its context menu. Lifting the
   finger then also runs the button: it opens the URL in a new tab or flies to
