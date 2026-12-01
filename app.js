@@ -5739,7 +5739,9 @@
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
-      if (!moved) {
+      // A cancel is the gesture being taken away (a second finger starting a
+      // pinch, the OS claiming the touch), never a tap — as in startPan.
+      if (!moved && ev.type === 'pointerup') {
         if (opts.onTap) opts.onTap();
         else if (!e.shiftKey) clearSelection();   // a plain click on empty space
       }

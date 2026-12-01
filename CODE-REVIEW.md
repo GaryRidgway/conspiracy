@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 37 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 38 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -881,7 +881,7 @@ copy lands undocked), or remap it through `idMap` and keep only members that
 were cloned too. Do it in one shared place (`addNodeFromData` or
 `remapAttachments`).
 
-### 9.3 — Medium: a long-press followed by a second finger (to pinch) pops up the context menu — **confirmed**
+### 9.3 — Medium: a long-press followed by a second finger (to pinch) pops up the context menu — **confirmed** · ✅ FIXED
 
 - A long-press on empty canvas starts a marquee with `onTap: openMenu`
   (`app.js:5646`). When a second finger lands, `abortTouchGesture` sends a

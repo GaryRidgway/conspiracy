@@ -236,3 +236,32 @@ test('a tap on a linked button still runs the link', { tag: '@touch' }, async ({
   await liftAt(page, p.x, p.y);
   await expect.poll(() => worldTransform(page)).not.toBe(before);
 });
+
+// ── An armed long-press marquee treated ANY end of its gesture as a tap: a
+//    second finger (the touch layer cancels the first to start a pinch) or an
+//    OS-taken touch popped the canvas menu as if the finger had lifted. ──
+test('adding a second finger to a held canvas press pinches without opening the menu', { tag: '@touch' }, async ({ page }) => {
+  await addCardAt(page, 450, 250);
+  await touch(page, 'pointerdown', 1, 300, 550);
+  await page.waitForTimeout(650);                        // > LONG_PRESS_MS: marquee armed
+  await expect(page.locator('#selection-box')).toBeVisible();
+  await touch(page, 'pointerdown', 2, 600, 550);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('#context-menu')).not.toBeVisible();
+  await expect(page.locator('#selection-box')).toBeHidden();
+  await touch(page, 'pointerup', 1, 300, 550);
+  await touch(page, 'pointerup', 2, 600, 550);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('#context-menu')).not.toBeVisible();
+});
+
+test('a system-cancelled canvas long-press does not open the menu', { tag: '@touch' }, async ({ page }) => {
+  await addCardAt(page, 450, 250);
+  await touch(page, 'pointerdown', 1, 300, 550);
+  await page.waitForTimeout(650);
+  await expect(page.locator('#selection-box')).toBeVisible();
+  await touch(page, 'pointercancel', 1, 300, 550);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(page.locator('#context-menu')).not.toBeVisible();
+  await expect(page.locator('#selection-box')).toBeHidden();
+});
