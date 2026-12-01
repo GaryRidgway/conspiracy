@@ -211,3 +211,27 @@ Alternatives, recorded with why they weren't taken yet:
 
 Worth revisiting together with any wider redesign of how docked items are
 stored, not as a standalone change.
+
+## One shared search for canvas targets
+
+Several gestures look for "the node near this point" by walking
+`board.cards` themselves, and each has to remember to skip what the canvas
+isn't really showing: a docked frame (`isRegionTab`) — hidden by
+`.frame-docked` but still holding its layout box — and nodes that live in
+the other window (`dockMembers`). Each one that forgot became its own bug:
+
+- button snapping attached to a docked frame's hidden title tab
+  (`CODE-REVIEW.md` 7.2, fixed with a check in `buildSnapCandidates`);
+- keyboard connect can aim from the canvas at a side-panel node, making an
+  arrow that's hidden immediately (8.7);
+- box-select already has the check (`isRegionTab` in its scan).
+
+A tag or class on the element wouldn't help: the scans iterate records, not
+elements, and would still have to test for it. What would help is one
+helper — e.g. `canvasTargets(windowGroup)` — that yields only the nodes
+visible and interactive in that window, with snapping, box-select and
+keyboard connect built on it. A new kind of hidden or stowed node then gets
+excluded in one place instead of in every scan.
+
+Small and local, but it changes three gestures at once, so it wants its own
+change with tests for each, not a ride-along on a single fix.

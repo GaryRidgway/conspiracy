@@ -2586,6 +2586,8 @@
     for (const [tid, c] of Object.entries(board.cards)) {
       if (tid === buttonId || c.kind === 'button') continue;
       if (dockMembers.get(tid) !== group) continue;   // snap within one window/tab
+      // a docked frame is stowed chrome: hidden, but its element keeps its box
+      if (isRegionTab(tid)) continue;
       const tg = nodeGeom(tid);
       if (!tg) continue;
       if (c.kind === 'frame') {

@@ -1618,3 +1618,48 @@ test('arrow-nudging a button docked to a frame in the side panel doesn\'t move t
   expect(await storedXY(page, 'c_dock')).toEqual({ x: 200, y: 200 });
   expect(await page.evaluate(() => window.getComputedStyle(document.querySelector('[data-id="c_dock"]')).left)).toBe('200px');
 });
+
+// A docked frame's canvas element is hidden but keeps its layout box, so a
+// free button dragged over where its title tab sat used to snap to it and, on
+// drop, vanish into the side panel.
+test('a free button never snaps to a docked frame\'s hidden title tab', { tag: '@dock' }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_hiddensnap';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        c_dock: { x: 200, y: 200, w: 600, h: 400, kind: 'frame', title: 'Docked', dockMembers: ['c_mem1'] },
+        c_mem1: { x: 260, y: 280, title: 'Member', body: '' },
+        c_free: { x: 300, y: 700, title: 'Free', kind: 'button' },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Hidden snap', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+  await expect(page.locator('[data-id="c_dock"]')).toHaveClass(/frame-docked/);
+
+  const tab = await page.locator('[data-id="c_dock"] .frame-tab').boundingBox();
+  const btn = await page.locator('.btn-node[data-id="c_free"]').boundingBox();
+  // grab mid-button (its edges carry connection ports); land its left edge
+  // just past the tab's right end, where a frame row grows
+  const from = { x: btn.x + btn.width / 2, y: btn.y + btn.height / 2 };
+  const to = { x: tab.x + tab.width + 4 + btn.width / 2, y: tab.y + tab.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8);
+  }
+  await expect(page.locator('.snap-target')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  const stored = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('whiteboard:board:b_hiddensnap')).cards.c_free);
+  expect(stored.attachedTo).toBeUndefined();
+  await expect(page.locator('#world .btn-node[data-id="c_free"]')).toBeVisible();
+});

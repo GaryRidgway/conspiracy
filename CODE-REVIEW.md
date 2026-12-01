@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 33 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 34 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -650,7 +650,7 @@ already swallows post-gesture clicks), keeping the moved/shift/editing
 checks. Or skip at `pointerup` when a `contextmenu` fired since pointerdown,
 or the click block is active.
 
-### 7.2 — Medium: a canvas button dropped where a docked frame's hidden title tab sits disappears into the side panel — **confirmed**
+### 7.2 — Medium: a canvas button dropped where a docked frame's hidden title tab sits disappears into the side panel — **confirmed** · ✅ FIXED
 
 - When a frame is docked as a side-panel tab, its canvas element is hidden
   (`visibility:hidden`) but still takes up space. Dragging a free button over
