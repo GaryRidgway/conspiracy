@@ -907,6 +907,9 @@ body.space-pan #viewport.panning,
    nodeGeom). Arrows to an existing endpoint are hidden by the same fact, so
    nothing here is lost that undocking doesn't give back. */
 #dock-item > .node .port { display: none; }
+/* The panel sizes its item, so the embed's corner grip has nothing to resize;
+   the panel's own width is #dock-resizer's, on its left edge. */
+#dock-item > .node .resize-handle { display: none; }
 /* the tray keeps reading as one assembly with the card above it */
 #dock-item-tray {
   order: 1;

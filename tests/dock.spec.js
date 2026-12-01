@@ -1293,6 +1293,38 @@ test('an embed docks as the panel and stays docked across a reload', { tag: ['@d
   expect(await parentWorld(page.locator(`.node.iframe-node[data-id="${id}"]`))).toBe('dock-item');
 });
 
+// A docked embed's corner grip used to stay live: dragging it set an inline
+// size that shrank the embed inside the panel, and committed new canvas w/h —
+// synced content the panel must never rewrite. The panel's own width lives on
+// #dock-resizer; the grip is hidden and inert while docked.
+test('a docked embed has no working resize grip', { tag: ['@dock', '@frames'] }, async ({ page }) => {
+  const embed = await addEmbed(page);
+  const id = await embed.getAttribute('data-id');
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  const stored = await storedRecord(page, id);
+  await dockNodeVia(page, embed.locator('.iframe-label'));
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  const docked = await embed.boundingBox();
+
+  const grip = embed.locator('.resize-handle');
+  await expect(grip).toBeHidden();
+  // force the gesture anyway (it's what a hover-revealed grip used to invite)
+  await grip.evaluate((h) => {
+    const r = h.getBoundingClientRect();
+    const x = r.left + 2, y = r.top + 2;
+    h.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 9, buttons: 1, clientX: x - 200, clientY: y - 150, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 9, clientX: x - 200, clientY: y - 150, bubbles: true }));
+  });
+  await page.waitForTimeout(600);                    // past the save debounce
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  const after = await storedRecord(page, id);
+  expect([after.w, after.h]).toEqual([stored.w, stored.h]);
+  const bb = await embed.boundingBox();
+  expect(bb.width).toBeCloseTo(docked.width, 0);
+  expect(bb.height).toBeCloseTo(docked.height, 0);
+});
+
 test('undocking an item restores its own size and lands it in view', { tag: ['@dock', '@nav'] }, async ({ page }) => {
   const embed = await addEmbed(page);
   const id = await embed.getAttribute('data-id');

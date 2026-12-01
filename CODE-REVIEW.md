@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 35 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 36 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -759,7 +759,7 @@ Playwright; 8.7–8.8 are from reading the code.
 **Fix:** also treat a focused `IFRAME` as "text focused" in `textFocused()`
 (the existing `focusout` resume already covers leaving it).
 
-### 8.3 — Medium: a docked embed's resize grip still works and rewrites its saved canvas size — **confirmed**
+### 8.3 — Medium: a docked embed's resize grip still works and rewrites its saved canvas size — **confirmed** · ✅ FIXED
 
 - An embed docked in the side panel keeps a working resize grip.
   `makeResizable` (`app.js:4369`) has no docked check, unlike frames

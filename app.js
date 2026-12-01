@@ -4560,6 +4560,10 @@
   function makeResizable(id, el, handle) {
     handle.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      // docked as an item, the panel sizes the embed and its w/h is the
+      // canvas size it returns to — synced content the panel never rewrites.
+      // (The panel's width is #dock-resizer's; the grip is hidden by CSS.)
+      if (isDockItem(id)) return;
       e.preventDefault();
       e.stopPropagation();
       selectNode(id);
