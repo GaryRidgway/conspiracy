@@ -6226,11 +6226,30 @@
     onCanvasContextMenu({ target, clientX: cx, clientY: cy, button: 0, preventDefault() {} }, { focus: true });
   }
 
+  // How did the focused element get focus? Recorded AT focus time, from the
+  // last input: :focus-visible can't answer this for Space, because any key
+  // press — Space itself included — promotes a mouse-focused button to
+  // focus-visible. Focus that a dialog restores after a mouse click counts as
+  // pointer focus too, which is what the user would expect.
+  let lastInputPointer = false;
+  const pointerFocused = new WeakSet();
+  window.addEventListener('pointerdown', () => { lastInputPointer = true; }, true);
+  window.addEventListener('keydown', (e) => { if (e.code !== 'Space') lastInputPointer = false; }, true);
+  document.addEventListener('focusin', (e) => {
+    if (lastInputPointer) pointerFocused.add(e.target); else pointerFocused.delete(e.target);
+  });
+
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space') return;
     const ae = document.activeElement;
     if (ae && (ae.isContentEditable || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
-    e.preventDefault();                  // don't scroll / click a focused button
+    // Space is the native "press" for a focused control. Keep it where the
+    // user means a press: inside a dialog (nothing to pan behind one), or on a
+    // control reached by keyboard. A MOUSE click leaves Chrome's focus on the
+    // button, and there Space must stay pan — not press that button again.
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;
+    if (ae && ae !== document.body && !pointerFocused.has(ae)) return;
+    e.preventDefault();                  // don't scroll / click a mouse-focused button
     if (!spaceHeld) { spaceHeld = true; document.body.classList.add('space-pan'); }
   });
   window.addEventListener('keyup', (e) => {

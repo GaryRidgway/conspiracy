@@ -4800,3 +4800,41 @@ test('clicking away (or Escape) closes the edit toolbar and link picker', { tag:
   });
   expect(closedByEscape).toBe(true);
 });
+
+// Space is space-to-pan on the canvas, so the window handler cancels its
+// default — which also cancelled the browser's own "press the focused button".
+// It must still press a button inside a dialog or one reached by keyboard,
+// yet keep panning after a MOUSE click left focus on a chrome button.
+test('keyboard: Space presses a focused dialog button', { tag: '@a11y' }, async ({ page }) => {
+  const card = await addCardAt(page, 500, 300);
+  const id = await card.getAttribute('data-id');
+  await page.click('#clearBoard');
+  await expect(page.locator('#clear-modal')).toBeVisible();
+  await expect(page.locator('#clear-confirm')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#clear-cancel')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#clear-modal')).toBeHidden();
+  await expect(page.locator(`.node[data-id="${id}"]`)).toHaveCount(1);
+});
+
+test('keyboard: Space presses a keyboard-focused toolbar button', { tag: '@a11y' }, async ({ page }) => {
+  const scale0 = await worldScale(page);
+  await page.keyboard.press('Shift');                       // last input = keyboard…
+  await page.locator('#zoomIn').focus();                    // …so this focus counts as keyboard focus
+  await page.keyboard.press('Space');
+  await expect.poll(() => worldScale(page)).toBeGreaterThan(scale0);
+});
+
+test('Space still pans after a mouse click left focus on a toolbar button', { tag: ['@a11y', '@canvas'] }, async ({ page }) => {
+  await page.click('#zoomIn');
+  await expect.poll(() => worldScale(page)).toBeGreaterThan(1);
+  const scale1 = await worldScale(page);
+  await expect(page.locator('#zoomIn')).toBeFocused();      // Chrome keeps focus on a clicked button
+  const before = await page.evaluate(() => document.getElementById('world').style.transform);
+  await page.keyboard.down('Space');
+  await drag(page, { x: 400, y: 500 }, { x: 520, y: 560 });
+  await page.keyboard.up('Space');
+  expect(await worldScale(page)).toBeCloseTo(scale1, 5);    // Space didn't press Zoom in again
+  expect(await page.evaluate(() => document.getElementById('world').style.transform)).not.toBe(before);
+});

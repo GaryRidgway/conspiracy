@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 38 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 39 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -961,7 +961,7 @@ Playwright.
 `onCanvas` rather than `!editing`, or at least skip them while focus is inside
 a modal or `#context-menu`.
 
-### 10.3 — Medium: Space can't press a focused button — **confirmed**
+### 10.3 — Medium: Space can't press a focused button — **confirmed** · ✅ FIXED
 
 - The window Space handler (`app.js:6012–6018`) calls `preventDefault()`
   whenever focus isn't in a text field. That cancels the browser's built-in
