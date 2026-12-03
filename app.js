@@ -2656,6 +2656,9 @@
       const root = dockRoot(tid);
       if (!root || root === buttonId) continue;   // never dock onto your own chain
       const rn = getNode(root);
+      // pinNode frees a root's followers, but an older client or a merge can
+      // still leave a chain hanging off a pinned (off-canvas) root
+      if (rn && rn.data.pinned) continue;
       if (rn && rn.data.kind !== 'frame' && rn.data.kind !== 'button' && trayFull(root)) continue;
       const tg = nodeGeom(tid);
       if (tg) chains.push({ tid, tg });
@@ -2769,6 +2772,11 @@
     const d = board.cards[id];
     if (!d || !PINNABLE_KINDS.has(d.kind) || d.pinned) return;
     if (d.attachedTo) { delete d.attachedTo; delete d.attachOrder; }  // pin beats dock
+    // A chain's root leaving the canvas frees its followers where they stand;
+    // left attached, they'd look free yet follow the chip wherever it unpins.
+    for (const c of Object.values(board.cards)) {
+      if (c.attachedTo === id) { delete c.attachedTo; delete c.attachOrder; }
+    }
     d.pinned = Date.now();                     // doubles as the dock sort order
     selectedNodes.delete(id);
     pendingNodes.delete(id);

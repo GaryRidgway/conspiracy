@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 51 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 52 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -703,7 +703,7 @@ candidates rooted on a card.
 **Fix:** append every button in sorted order unconditionally (cheap), or
 compare only against this root's own children.
 
-### 7.6 — Low: pinning the first button of a chain leaves the rest of the chain stuck
+### 7.6 — Low: pinning the first button of a chain leaves the rest of the chain stuck · ✅ FIXED
 
 - `pinNode` clears only the pinned button's own `attachedTo`
   (`app.js:2557`). The rest of the chain stays attached to a root that's no

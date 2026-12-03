@@ -232,3 +232,63 @@ test('a full pin dock stays clear of the toolbar and on screen', { tag: ['@butto
   await page.setViewportSize({ width: 1280, height: 380 });
   await expect.poll(async () => (await geom()).onTopOfBar).toBe(true);
 });
+
+// CODE-REVIEW 7.6: pinning a chain's root left the rest of the chain attached
+// to a button no longer on the canvas — Detach offered on a free-looking
+// button, no snapping, and the chain jumping wherever the root was unpinned.
+const storedCards = (page) => page.evaluate(() =>
+  JSON.parse(localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'))).cards);
+const seedChain = (page, rootExtra) => page.evaluate((rootExtra) => {
+  const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+  const b = JSON.parse(localStorage.getItem(key));
+  const btn = (x, y, extra) => ({ x, y, title: 'Go', kind: 'button', ...extra });
+  b.cards = {
+    r: btn(300, 300, rootExtra),
+    s: btn(360, 300, { attachedTo: 'r', attachOrder: 1 }),
+    t: btn(300, 600, {}),
+  };
+  b.version++;
+  localStorage.setItem(key, JSON.stringify(b));
+}, rootExtra);
+const dropRightOf = async (page, moverId, targetId) => {
+  const mb = await page.locator(`.node[data-id="${moverId}"]`).boundingBox();
+  const tb = await page.locator(`.node[data-id="${targetId}"]`).boundingBox();
+  await drag(page, { x: mb.x + mb.width / 2, y: mb.y + mb.height / 2 },
+    { x: tb.x + tb.width + mb.width / 2, y: tb.y + tb.height / 2 });
+  await expect(page.locator('#saveState')).toHaveText('saved');
+};
+
+test('pinning a chain root frees the rest of the chain, and undo rejoins it', { tag: '@buttons' }, async ({ page }) => {
+  await seedChain(page, {});
+  await page.reload();
+  await page.locator('.node[data-id="s"]').waitFor();
+  const sNode = page.locator('.node[data-id="s"]');
+  const before = await sNode.boundingBox();               // laid out, not the seeded x/y
+
+  await page.locator('.node[data-id="r"]').click({ button: 'right' });
+  await page.locator('#context-menu .ctx-item', { hasText: 'Pin to toolbar' }).click();
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  let s = (await storedCards(page)).s;
+  expect(s.attachedTo).toBeUndefined();
+  const after = await sNode.boundingBox();
+  expect([after.x, after.y]).toEqual([before.x, before.y]); // stays where it was
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  s = (await storedCards(page)).s;
+  expect(s.attachedTo).toBe('r');
+  expect((await storedCards(page)).r.pinned).toBeUndefined();
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await dropRightOf(page, 't', 's');
+  expect((await storedCards(page)).t.attachedTo).not.toBe('r');
+});
+
+test('a button cannot chain onto a pinned root left attached by an older client', { tag: '@buttons' }, async ({ page }) => {
+  await seedChain(page, { pinned: 1 });
+  await page.reload();
+  await page.locator('.node[data-id="s"]').waitFor();
+  await dropRightOf(page, 't', 's');
+  expect((await storedCards(page)).t.attachedTo).not.toBe('r');
+});
