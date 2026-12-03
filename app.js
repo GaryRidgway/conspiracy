@@ -9604,6 +9604,8 @@
   }
   function openBoard(id) {
     if (id === currentBoardId) { closeBoardMenu(); return; }
+    // a row can outlive its board while a rebuild is deferred (renderBoardMenu)
+    if (!loadLibrary().some((b) => b.id === id)) { renderBoardMenu(); return; }
     saveCurrent();
     loadAndShow(id);
   }
@@ -9671,8 +9673,14 @@
   // so its outside-click dismiss (below) stays separate from wireModal's
   // e.target === el backdrop check.
   if (boardMenu) MODALS.push({ el: boardMenu, close: closeBoardMenu });
+  // Another tab's every save rewrites the library and lands here via `storage`.
+  // Rebuilding under focus destroys the rename field or the focused row, so the
+  // rest of the typing falls through to the canvas — defer until focus leaves.
+  let boardMenuStale = false;
   function renderBoardMenu() {
     if (!boardList) return;
+    if (boardList.contains(document.activeElement)) { boardMenuStale = true; return; }
+    boardMenuStale = false;
     boardList.innerHTML = '';
     for (const entry of loadLibrary()) {
       const row = document.createElement('div');
@@ -9721,6 +9729,10 @@
     updateDriveUI();
   }
 
+  if (boardList) boardList.addEventListener('focusout', (e) => {
+    // after the rename's own blur handler has saved, so the rebuild reads it
+    if (boardMenuStale && !boardList.contains(e.relatedTarget)) queueMicrotask(renderBoardMenu);
+  });
   if (boardMenuBtn) {
     boardMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();

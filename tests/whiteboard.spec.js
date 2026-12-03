@@ -1540,6 +1540,32 @@ test('board picker: rename persists and shows in the toolbar', { tag: '@boards' 
   await expect(page.locator('#board-name')).toHaveText('Planning');
 });
 
+// Every save in another tab rewrites the library, and the storage handler used
+// to rebuild the board menu mid-rename: the field vanished, a half-typed name
+// was saved, and the rest of the typing fell through to the canvas.
+test('another tab saving does not cut off a board rename', { tag: '@boards' }, async ({ page }) => {
+  await page.click('#boardMenuBtn');
+  await page.locator('.board-row').first().locator('.board-rename').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('Ren');
+
+  const second = await page.context().newPage();
+  await second.goto('/');
+  await second.click('#boardMenuBtn');
+  await second.click('#newBoardBtn');                       // rewrites the library
+  await expect(second.locator('#saveState')).toHaveText('saved');
+  await second.close();
+
+  await page.bringToFront();
+  await page.keyboard.type('amed');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#board-name')).toHaveText('Renamed');
+  await expect(page.locator('.node')).toHaveCount(0);       // nothing leaked to the canvas
+  // the deferred rebuild catches up once the rename ends
+  await expect(page.locator('.board-row')).toHaveCount(2);
+  await expect(page.locator('.board-row', { hasText: 'Renamed' })).toHaveCount(1);
+});
+
 // Deleting a board is strictly bigger than clearing one, so it demands the
 // same typed confirmation — and nothing short of it (Escape, a wrong word)
 // touches the board.

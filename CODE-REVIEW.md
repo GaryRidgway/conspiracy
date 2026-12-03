@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 41 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 42 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1076,7 +1076,7 @@ only on mousedown.
 only undo if it still holds; otherwise hide the notice. Or hide the notice on
 the next `commit()`.
 
-### 11.3 — Medium: another tab's autosave cuts off a board rename and sends your remaining keystrokes to the canvas — **confirmed**
+### 11.3 — Medium: another tab's autosave cuts off a board rename and sends your remaining keystrokes to the canvas — **confirmed** · ✅ FIXED
 
 - With two tabs open, start renaming a board in one while the other is being
   edited. Each save in the other tab rewrites the library, and this tab's
