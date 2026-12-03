@@ -6801,10 +6801,10 @@
 
   function doClearBoard() {
     board.cards = {}; board.iframes = {}; board.connections = {};
-    nodeEls.forEach((el) => el.remove()); nodeEls.clear();
-    connEls.forEach((c) => { c.g.remove(); c.labelEl.remove(); }); connEls.clear();
-    connsByNode.clear();
-    clearSelection(); interactiveId = null;
+    // The same teardown undo and merges use, not a hand-rolled subset: it also
+    // closes the dock, drops pinned chips, exits crop and prunes pendingNodes.
+    clearSelection();
+    reconcileToBoard();
     commit();
   }
   function openClearModal() {

@@ -1749,3 +1749,46 @@ for (const [how, keys] of [['duplicating', ['ControlOrMeta+d']], ['copy-pasting'
     await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
   });
 }
+
+// Clear used to drop the records and nodes by hand, skipping the teardown every
+// other wholesale change gets: the pinned chip and the docked panel stayed up
+// pointing at deleted records until reload. Undo of a Clear must bring both back.
+test('Clear removes pinned chips and the dock; undo restores them', { tag: ['@dock', '@boards'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_cleardock';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        c_dock: { x: 200, y: 200, w: 600, h: 400, kind: 'frame', title: 'Docked', dockMembers: ['c_mem1'] },
+        c_mem1: { x: 260, y: 280, title: 'Member', body: '' },
+        c_free: { x: 1000, y: 300, title: 'Free', body: '' },
+        c_pin: { kind: 'button', x: 700, y: 320, title: 'Jump', pinned: 1,
+                 action: { type: 'node', target: 'c_free' } },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Clear dock', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#pin-dock .pin-chip')).toHaveCount(1);
+  await expect(page.locator('#dock-panel')).toBeVisible();
+
+  await page.click('#clearBoard');
+  await page.fill('#clear-confirm', 'CLEAR');
+  await page.click('#clear-confirm-btn');
+  await expect(page.locator('#clear-modal')).toBeHidden();
+  await expect(page.locator('#pin-dock .pin-chip')).toHaveCount(0);
+  await expect(page.locator('#dock-panel')).toBeHidden();
+  await expect(page.locator('#dock-rail .dock-rail-tab')).toHaveCount(0);
+  await expect(page.locator('.node')).toHaveCount(0);
+
+  await page.mouse.click(600, 650);                              // focus the canvas
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#pin-dock .pin-chip')).toHaveCount(1);
+  await expect(page.locator('#dock-panel')).toBeVisible();
+  await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
+});

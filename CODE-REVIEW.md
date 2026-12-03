@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 39 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 40 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -974,7 +974,7 @@ a modal or `#context-menu`.
 **Fix:** arm space-to-pan only when focus is on the page itself
 (`if (ae && ae !== document.body) return;` before `preventDefault()`).
 
-### 10.4 — Medium: Clear board leaves pinned buttons and the docked panel showing deleted items — **confirmed**
+### 10.4 — Medium: Clear board leaves pinned buttons and the docked panel showing deleted items — **confirmed** · ✅ FIXED
 
 - `doClearBoard` (`app.js:6566–6573`) empties the collections and the DOM
   directly. It skips everything `removeNode` does: no undock/dock reset, no
