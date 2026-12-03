@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 46 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 47 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -609,7 +609,7 @@ return without dragging. Only fall back to `selectNode` without Shift.
 **Fix:** re-focus the matching dot after rebuilding, or update the
 classes/`aria-pressed` in place.
 
-### 6.5 — Low: dropping a connection onto a docked item creates an arrow you can never see
+### 6.5 — Low: dropping a connection onto a docked item creates an arrow you can never see · ✅ FIXED
 
 - The port drag accepts any `.node` under the pointer except the source
   (`app.js:1770–1772`, `1781–1785`). Dropping on a docked item tab writes a

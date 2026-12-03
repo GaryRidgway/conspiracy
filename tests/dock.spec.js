@@ -1589,6 +1589,34 @@ test('an item offers no ports, and C reports why instead of throwing', { tag: '@
   await expect(page.locator('#connections .conn')).toBeVisible();       // and back
 });
 
+// The drop side of the same rule: an item has no border for an arrow to end
+// on, so a port drag must not accept it as a target — it used to save a
+// connection that could never be drawn.
+test('a port drag cannot connect to a docked item', { tag: ['@dock', '@connections'] }, async ({ page }) => {
+  const card = await addCardAt(page, 500, 300);
+  const other = await addCardAt(page, 200, 620);
+  await dockNodeVia(page, card.locator('.card-header'));
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+
+  await other.hover();
+  const pb = await other.locator('.port.right').boundingBox();
+  const cb = await card.boundingBox();
+  const from = { x: pb.x + pb.width / 2, y: pb.y + pb.height / 2 };
+  const to = { x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await expect(card).not.toHaveClass(/drop-target/);
+  await page.mouse.up();
+
+  await page.waitForTimeout(600);                    // past the save debounce
+  await expect(page.locator('#saveState')).toHaveText(/saved/i);
+  const conns = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'))).connections);
+  expect(conns).toEqual({});
+});
+
 // A docked frame's members keep world coordinates (stowed, not moved). A canvas
 // frame set to carry its contents, overlapping that spot, used to sweep them —
 // and the docked frame itself — out of the panel, by drag or by arrow keys.

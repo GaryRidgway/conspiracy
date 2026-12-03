@@ -1927,6 +1927,14 @@
     temp.setAttribute('marker-end', 'url(#arrow)');
     (inDock(fromId) ? dockSvg : svg).appendChild(temp);   // draw in the source's window
 
+    // A target needs a border to land on, same as the source above: an item
+    // tab's node has none in world space, and an arrow to it would be saved
+    // but never drawn. Hover and drop share this so they can't disagree.
+    const targetAt = (ev) => {
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const t = under && under.closest('.node');
+      return t && t.dataset.id !== fromId && nodeGeom(t.dataset.id) ? t : null;
+    };
     let hoverEl = null;
     const setHover = (el) => {
       if (hoverEl === el) return;
@@ -1942,9 +1950,7 @@
       const a = borderPoint(g, w.x, w.y);
       temp.setAttribute('d', `M${a.x},${a.y} L${w.x},${w.y}`);
 
-      const under = document.elementFromPoint(ev.clientX, ev.clientY);
-      const target = under && under.closest('.node');
-      setHover(target && target.dataset.id !== fromId ? target : null);
+      setHover(targetAt(ev));
     };
     const onUp = (ev) => {
       if (ev.pointerId !== pid) return;
@@ -1953,11 +1959,8 @@
       window.removeEventListener('pointercancel', onUp);
       temp.remove();
       setHover(null);
-      const under = document.elementFromPoint(ev.clientX, ev.clientY);
-      const target = under && under.closest('.node');
-      if (target && target.dataset.id !== fromId) {
-        createConnection(fromId, target.dataset.id);
-      }
+      const target = targetAt(ev);
+      if (target) createConnection(fromId, target.dataset.id);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
