@@ -1318,6 +1318,12 @@ test('an unreadable board with no room for a copy is never overwritten', { tag: 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(600);          // past the 400ms save debounce
   expect(await boardRaw(page)).toBe(UNREADABLE);
+  // a refused write here is deliberate, not a failed save: leaving still works
+  const id = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  await page.click('#boardMenuBtn');
+  await page.click('#newBoardBtn');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('whiteboard:current'))).not.toBe(id);
+  expect(await page.evaluate((k) => localStorage.getItem(k), 'whiteboard:board:' + id)).toBe(UNREADABLE);
 });
 
 test('the boot GC keeps images a recovery copy refers to', { tag: '@boards' }, async ({ page }) => {

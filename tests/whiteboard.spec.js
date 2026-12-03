@@ -1311,6 +1311,35 @@ test('a rejected local write reports "save failed", not "saved"', { tag: '@board
   await expect(page.locator('.visually-hidden[aria-live="polite"]')).toContainText(/save failed/i);
 });
 
+// Switching boards used to drop a failed outgoing save on the floor and then
+// report "saved" for the board it opened — the edits were gone, and past the
+// first failure of the session there was no notice either.
+test('a board whose save fails stays open instead of switching away', { tag: '@boards' }, async ({ page }) => {
+  await page.click('#boardMenuBtn');
+  await page.click('#newBoardBtn');
+  await expect(page.locator('.board-row')).toHaveCount(2);
+  await page.click('#boardMenuBtn');
+  await page.locator('.board-row:not(.current)').click();           // back to the first
+  await page.keyboard.press('Escape');
+  const first = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  await page.evaluate((id) => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === 'whiteboard:board:' + id) throw new DOMException('quota', 'QuotaExceededError');
+      return real.call(this, k, v);
+    };
+  }, first);
+  await makeCardAt(page, 320, 300, { title: 'Unsaved' });
+  await expect(page.locator('#saveState')).toHaveText(/save failed/i);
+
+  await page.click('#boardMenuBtn');
+  await page.locator('.board-row:not(.current)').click();
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/stays open/);
+  expect(await page.evaluate(() => localStorage.getItem('whiteboard:current'))).toBe(first);
+  await expect(page.locator('.card-title')).toHaveText(['Unsaved']);
+  await expect(page.locator('#saveState')).toHaveText(/save failed/i);
+});
+
 // The library is an INDEX, so a quota failure there doesn't lose the board — it
 // makes it unreachable, which looks the same to the user and is worse, since the
 // bytes still occupy the space that caused the failure. It used to fail in

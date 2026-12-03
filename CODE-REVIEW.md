@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 42 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 43 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -174,7 +174,7 @@ starts, the same way `pushUndo` does for a normal commit. Or call
 `flushCoalesce()` at the top of `redo()` as `undo()` does, so the burst
 finalizes and empties the redo stack before redo is even considered.
 
-### 2.4 — Low: switching boards reports "saved" after the outgoing save failed
+### 2.4 — Low: switching boards reports "saved" after the outgoing save failed · ✅ FIXED
 
 `saveCurrent` (`app.js:9196`) ignores `saveBoardContent`'s result, and
 `loadAndShow` then sets the status to `saved`. On a full device, the last edits

@@ -8602,15 +8602,14 @@
         // pushed it over Drive. The normal reconcile already picks pull, push
         // or merge correctly, so just go there and let it run.
         if (id === currentBoardId) reconcileDriveBoard(id);
-        else { saveCurrent(); loadAndShow(id); }   // loadAndShow reconciles
+        else if (leaveCurrentBoard()) loadAndShow(id);   // loadAndShow reconciles
         updateDriveUI();
         return;
       }
       saveBoardContent(id, content);     // cache the just-fetched Drive content locally
       setDriveSyncMeta(id, content.version, meta.version);   // we are now in sync with Drive
       saveBase(id, content);             // fetched state is the merge base
-      saveCurrent();                     // flush the board we're leaving
-      loadAndShow(id);                   // loads the cache we just wrote
+      if (leaveCurrentBoard()) loadAndShow(id);   // flush ours, then load the cache we just wrote
       updateDriveUI();
     } catch (err) {
       console.error('Open from Drive failed', err);
@@ -9599,18 +9598,35 @@
     if (!currentBoardId) return;
     flushCoalesce();
     flushViewport();                    // persist this device's pan/zoom (local-only)
-    saveBoardContent(currentBoardId, board);
+    // an unreadable or newer-schema board refuses writes ON PURPOSE (to keep
+    // its bytes); that's not a failure, and leaving it must stay possible
+    const ok = saveBoardContent(currentBoardId, board)
+      || currentBoardId === staleSchemaBoard || unreadableBoards.has(currentBoardId);
     touchLibrary(currentBoardId);
+    return ok;
+  }
+  // Every switch away from the open board goes through here. A failed save
+  // used to be ignored and loadAndShow then reported "saved" for the board it
+  // opened, so the edits were lost silently (writeKey only notices once per
+  // session). Refuse the switch instead: the content is still in memory.
+  function leaveCurrentBoard() {
+    if (saveCurrent() !== false) return true;
+    closeBoardMenu();
+    setSaveState('error');
+    showStorageNotice('This board couldn’t be saved, so it stays open. ' +
+      'Export it, or free up space, before switching boards.',
+      { label: 'Export', run: exportBoard });
+    return false;
   }
   function openBoard(id) {
     if (id === currentBoardId) { closeBoardMenu(); return; }
     // a row can outlive its board while a rebuild is deferred (renderBoardMenu)
     if (!loadLibrary().some((b) => b.id === id)) { renderBoardMenu(); return; }
-    saveCurrent();
+    if (!leaveCurrentBoard()) return;
     loadAndShow(id);
   }
   function createBoard() {
-    saveCurrent();
+    if (!leaveCurrentBoard()) return;
     const id = newBoardId();
     saveBoardContent(id, blankBoard());
     const lib = loadLibrary();
