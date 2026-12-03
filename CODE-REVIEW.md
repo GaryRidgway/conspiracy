@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 55 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 56 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -799,7 +799,7 @@ arrow and Enter branches.
 **Fix:** add `onResize: () => redrawConnectionsFor(id)` to the frame's
 `makeBoxResizable` options.
 
-### 8.6 — Low: pressing C twice leaves a stray preview arrow on the canvas — **confirmed**
+### 8.6 — Low: pressing C twice leaves a stray preview arrow on the canvas — **confirmed** · ✅ FIXED
 
 - While aiming a keyboard connection, a second `c` isn't handled by the
   aiming branch (`app.js:6903`). It falls through to `startKbConnect`

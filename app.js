@@ -5008,6 +5008,9 @@
   //    the shared .drop-target outline show where it will land. ──
   let kbConnect = null;   // { fromId, targetId, temp } while aiming
   function startKbConnect(fromId) {
+    // A second C while aiming lands here too; overwriting the state would
+    // orphan the first preview arrow and its target outline on the canvas.
+    endKbConnect(false);
     const g0 = nodeGeom(fromId);
     if (!g0) { announce('This can’t start a connection while it’s docked'); return; }
     const targets = orderedNodeIds().filter((id) => id !== fromId);

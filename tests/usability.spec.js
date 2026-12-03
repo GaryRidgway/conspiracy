@@ -4581,6 +4581,23 @@ test('keyboard: Escape cancels an aimed connection without creating one', { tag:
   await expect(page.locator('#connections .conn-temp')).toHaveCount(0);
 });
 
+// CODE-REVIEW 8.6: a second C while aiming fell through to a fresh start that
+// overwrote the aim state without removing the first preview arrow, leaving a
+// dashed arrow on the canvas until reload.
+test('keyboard: pressing C twice leaves no stray preview arrow', { tag: ['@a11y', '@connections'] }, async ({ page }) => {
+  await addCardAt(page, 300, 300);
+  await addCardAt(page, 760, 320);
+  await page.mouse.click(60, 180);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('c');
+  await page.keyboard.press('c');
+  await expect(page.locator('#connections .conn-temp')).toHaveCount(1);
+  await expect(page.locator('.node.drop-target')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#connections .conn-temp')).toHaveCount(0);
+  await expect(page.locator('.node.drop-target')).toHaveCount(0);
+});
+
 // Connections were pointer-only to select once created: Delete and label-edit
 // existed but nothing keyboard-driven could set selectedConn. E now steps
 // through the selected node's connections, Enter labels the highlighted one,
