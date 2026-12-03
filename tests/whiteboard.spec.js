@@ -888,6 +888,26 @@ test('Clear modal can be cancelled without clearing', { tag: '@boards' }, async 
   await expect(page.locator('.node.card')).toHaveCount(1);
 });
 
+// The readout is a WORLD position. It used to print the screen-pixel pan
+// offset, so at 200% it showed double the real coordinate.
+test('the x/y readout shows world coordinates at any zoom', { tag: '@canvas' }, async ({ page }) => {
+  const readout = async () => {
+    const m = (await page.locator('#coords').textContent()).match(/x: (-?\d+)\s+y: (-?\d+)/);
+    return { x: +m[1], y: +m[2] };
+  };
+  await page.click('#zoomIn');
+  await page.click('#zoomIn');
+  const zoom = parseInt(await page.locator('#zoomReset').textContent(), 10) / 100;
+  expect(zoom).toBeGreaterThan(1);
+  const a = await readout();
+  await page.evaluate(() => document.getElementById('viewport').dispatchEvent(
+    new WheelEvent('wheel', { deltaX: 400, deltaY: 300, bubbles: true, cancelable: true })));
+  await expect.poll(async () => (await readout()).x).not.toBe(a.x);
+  const b = await readout();
+  expect(Math.abs(b.x - a.x - 400 / zoom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(b.y - a.y - 300 / zoom)).toBeLessThanOrEqual(1);
+});
+
 test('Export downloads the board as JSON', { tag: '@boards' }, async ({ page }) => {
   await makeCardAt(page, 350, 300, { title: 'ExportMe' });
   await expectSaved(page, 'ExportMe');

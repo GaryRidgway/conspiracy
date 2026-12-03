@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 47 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 48 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -620,7 +620,7 @@ classes/`aria-pressed` in place.
 **Fix:** accept a target only when `nodeGeom(id)` is non-null, in both the
 hover and the drop, matching the source-side check at `app.js:1745`.
 
-### 6.6 — Low: the bottom-left x/y readout is wrong at any zoom except 100%
+### 6.6 — Low: the bottom-left x/y readout is wrong at any zoom except 100% · ✅ FIXED
 
 - `applyViewport` shows `Math.round(-x)` (`app.js:1330`), the screen-pixel
   pan offset, ignoring zoom. At 200% it shows double the world coordinate, at

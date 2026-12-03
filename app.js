@@ -1495,7 +1495,10 @@
     if (tile !== lastTile) { grid.style.backgroundSize = tile + 'px ' + tile + 'px'; lastTile = tile; }
     const phase = (v) => ((((v + GRID_INSET) % tile) + tile) % tile) + 'px';
     grid.style.transform = 'translate(' + phase(x) + ', ' + phase(y) + ')';
-    coordsEl.textContent = `x: ${Math.round(-x)}  y: ${Math.round(-y)}`;
+    // the WORLD point at the view's top-left — the pan offset alone is in
+    // screen pixels and scales with zoom
+    const tl = toWorld(0, 0);
+    coordsEl.textContent = `x: ${Math.round(tl.x)}  y: ${Math.round(tl.y)}`;
     if (zoomValEl) zoomValEl.textContent = Math.round(zoom * 100) + '%';
     repositionTextToolbar();   // keep the edit toolbar anchored to its card as the view moves
     scheduleFrameEval();   // pan/zoom can bring frames into (or out of) loadable range
