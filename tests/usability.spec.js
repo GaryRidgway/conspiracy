@@ -1326,6 +1326,19 @@ test('an unreadable board with no room for a copy is never overwritten', { tag: 
   expect(await page.evaluate((k) => localStorage.getItem(k), 'whiteboard:board:' + id)).toBe(UNREADABLE);
 });
 
+// Some privacy modes and policies make touching localStorage throw at all. The
+// IIFE used to die on the first unguarded read: a blank page, no message.
+test('blocked site storage shows a message instead of a blank page', { tag: '@boards' }, async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('The operation is insecure.', 'SecurityError'); },
+    });
+  });
+  await page.reload();
+  await expect(page.locator('#storage-blocked')).toBeVisible();
+  await expect(page.locator('#storage-blocked')).toContainText(/blocking storage/);
+});
+
 test('the boot GC keeps images a recovery copy refers to', { tag: '@boards' }, async ({ page }) => {
   await page.evaluate((raw) => localStorage.setItem('whiteboard:corrupt:b_gone', raw), UNREADABLE);
   await page.evaluate(() => new Promise((res, rej) => {

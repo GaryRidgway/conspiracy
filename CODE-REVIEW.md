@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 43 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 44 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -185,7 +185,7 @@ just says "saved".
 **Fix:** have `saveCurrent` return the result, and on failure keep the user on
 the current board (or confirm the switch) instead of moving on.
 
-### 2.5 — Low: boot crashes if localStorage can't be read
+### 2.5 — Low: boot crashes if localStorage can't be read · ✅ FIXED
 
 `ensureLibrary` reads `localStorage.getItem(STORAGE_KEY)` outside any
 try/catch (`app.js:1073`), while every other read in this area is guarded. In

@@ -1,6 +1,20 @@
 (() => {
   'use strict';
 
+  // Some privacy modes and policies make merely touching localStorage throw.
+  // Boot reads it in a dozen unguarded places, so probe once and explain,
+  // rather than die on the first read and leave a blank page.
+  try { window.localStorage.getItem('whiteboard:library'); }
+  catch (e) {
+    const msg = document.createElement('div');
+    msg.id = 'storage-blocked';
+    msg.setAttribute('role', 'alert');
+    msg.textContent = 'This browser is blocking storage for this site, so the whiteboard ' +
+      'can’t open. Allow site data (cookies) for this page, then reload.';
+    document.body.replaceChildren(msg);
+    return;
+  }
+
   // ════════════════════════════════════════════════════════
   //  DATA MODEL
   //  One board document. Keyed MAPS for every collection;
