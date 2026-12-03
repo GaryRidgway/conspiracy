@@ -5007,13 +5007,20 @@
   //    arrows retarget, Enter connects, Escape cancels. A preview arrow and
   //    the shared .drop-target outline show where it will land. ──
   let kbConnect = null;   // { fromId, targetId, temp } while aiming
+  // Same window only: Tab order spans the canvas AND the open panel tab, but an
+  // arrow between the two is hidden the moment it exists (drawConnection), and
+  // the preview would mix two windows' coordinates. The port drag's rule (6.5).
+  function kbConnectTargets(fromId) {
+    const side = inDock(fromId);
+    return orderedNodeIds().filter((id) => id !== fromId && inDock(id) === side);
+  }
   function startKbConnect(fromId) {
     // A second C while aiming lands here too; overwriting the state would
     // orphan the first preview arrow and its target outline on the canvas.
     endKbConnect(false);
     const g0 = nodeGeom(fromId);
     if (!g0) { announce('This can’t start a connection while it’s docked'); return; }
-    const targets = orderedNodeIds().filter((id) => id !== fromId);
+    const targets = kbConnectTargets(fromId);
     if (!targets.length) { announce('Nothing to connect to'); return; }
     const temp = document.createElementNS(SVGNS, 'path');
     temp.setAttribute('class', 'conn-temp');
@@ -5041,7 +5048,7 @@
     announce(`Connect to ${nodeKind(id)} “${nodeTitle(id)}” — Enter confirms, Escape cancels`);
   }
   function stepKbConnect(dir) {
-    const targets = orderedNodeIds().filter((id) => id !== kbConnect.fromId);
+    const targets = kbConnectTargets(kbConnect.fromId);
     if (!targets.length) { endKbConnect(false); return; }
     const i = targets.indexOf(kbConnect.targetId);
     setKbConnectTarget(targets[(i + dir + targets.length) % targets.length]);

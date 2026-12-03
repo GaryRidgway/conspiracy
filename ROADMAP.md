@@ -228,8 +228,10 @@ the other window (`dockMembers`). Each one that forgot became its own bug:
 
 - button snapping attached to a docked frame's hidden title tab
   (`CODE-REVIEW.md` 7.2, fixed with a check in `buildSnapCandidates`);
-- keyboard connect can aim from the canvas at a side-panel node, making an
-  arrow that's hidden immediately (8.7);
+- keyboard connect could aim from the canvas at a side-panel node, making an
+  arrow that's hidden immediately (8.7, fixed with a same-window check in
+  `kbConnectTargets`). It can still aim at a docked frame's hidden outline,
+  drawing an arrow to empty canvas — the region-tab check it doesn't have;
 - box-select already has the check (`isRegionTab` in its scan).
 
 A tag or class on the element wouldn't help: the scans iterate records, not

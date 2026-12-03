@@ -1942,3 +1942,43 @@ test('releasing the panel splitter over an embed ends the resize', { tag: '@dock
   await page.mouse.move(rz.x - 300, y, { steps: 6 });   // no button held
   expect(await width()).toBe(released);
 });
+
+// CODE-REVIEW 8.7: keyboard-connect targets came from every visible node, the
+// side panel's included, so a canvas node could aim into the panel and Enter
+// made a canvas↔panel arrow that is hidden the moment it exists.
+test('keyboard connect only aims within its own window', { tag: ['@dock', '@connections'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_kbwin';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        a: { x: 300, y: 300, title: 'A', body: '' },
+        b: { x: 700, y: 320, title: 'B', body: '' },
+        f: { x: 1400, y: 100, w: 500, h: 360, kind: 'frame', title: 'Panel', dockMembers: ['m'] },
+        m: { x: 1460, y: 180, title: 'M', body: '' },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Kb windows', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#dock-world [data-id="m"]')).toBeVisible();
+  await page.locator('#world [data-id="a"]').click({ position: { x: 10, y: 10 } });
+  await expect(page.locator('#world [data-id="a"]')).toHaveClass(/selected/);
+
+  await page.keyboard.press('c');
+  const aimed = [];
+  for (let i = 0; i < 4; i++) {
+    aimed.push(await page.locator('.node.drop-target').getAttribute('data-id'));
+    await page.keyboard.press('Tab');
+  }
+  expect(aimed).not.toContain('m');
+  while ((await page.locator('.node.drop-target').getAttribute('data-id')) !== 'b') await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#connections g.conn')).toHaveCount(1);
+  await expect(page.locator('#connections g.conn')).toBeVisible();
+});

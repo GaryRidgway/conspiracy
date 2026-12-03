@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 56 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 57 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -810,7 +810,7 @@ arrow and Enter branches.
 **Fix:** call `endKbConnect(false)` at the top of `startKbConnect`, or ignore
 `c` while aiming.
 
-### 8.7 — Low: keyboard connect can aim at a node in the other window, creating an invisible arrow
+### 8.7 — Low: keyboard connect can aim at a node in the other window, creating an invisible arrow · ✅ FIXED
 
 - Keyboard targets come from `orderedNodeIds()`, which includes the active
   side-panel tab's members. A canvas node can aim at a panel node (or the
