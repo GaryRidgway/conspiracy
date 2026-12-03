@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 54 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 55 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -790,7 +790,7 @@ rules.
 (in `selectNode`/`setSelection`), or require `selectedNodes.has(cropId)` in the
 arrow and Enter branches.
 
-### 8.5 — Low: arrows attached to a frame don't follow it when the frame is resized — **confirmed**
+### 8.5 — Low: arrows attached to a frame don't follow it when the frame is resized — **confirmed** · ✅ FIXED
 
 - The frame's resize call (`app.js:3326`) passes no `onResize`, so its arrows
   keep pointing at the old border until something else redraws them. Image

@@ -1907,3 +1907,32 @@ test('zoom-to-frame button centers the iframe and zooms in', { tag: ['@frames', 
   // vertical center sits below the window midpoint (centered in the area below the bar)
   expect(box.y + box.height / 2).toBeGreaterThan(vp.height / 2);
 });
+
+// CODE-REVIEW 8.5: a frame's resize never redrew its arrows, so they kept
+// pointing at the old border until something else happened to redraw them.
+test('arrows on a frame follow it while it is resized', { tag: ['@frames', '@connections'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        f: { x: 100, y: 150, w: 300, h: 200, kind: 'frame', title: 'F' },
+        b: { x: 800, y: 220, title: 'B', body: '' },
+      },
+      connections: { c1: { from: 'f', to: 'b' } },
+      iframes: {},
+    }));
+  });
+  await page.reload();
+  const frame = page.locator('.node[data-id="f"]');
+  const arrow = page.locator('#connections g.conn path.line');
+  await expect(arrow).toHaveCount(1);
+  const eb = await frame.locator('.edge-e').boundingBox();
+  const from = { x: eb.x + eb.width / 2, y: eb.y + eb.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 150, from.y, { steps: 8 });
+  const fb = await frame.boundingBox();
+  const ab = await arrow.boundingBox();
+  await page.mouse.up();
+  expect(Math.abs(ab.x - (fb.x + fb.width))).toBeLessThanOrEqual(12);   // starts at the new edge
+});

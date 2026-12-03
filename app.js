@@ -3570,6 +3570,7 @@
       selector: '.frame-edge, .frame-resize',
       minW: 200, minH: 140,
       blocked: () => isDockTab(id),   // docked: rect is the panel's anchor
+      onResize: () => redrawConnectionsFor(id),
     });
   }
 
