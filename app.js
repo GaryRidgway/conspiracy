@@ -1671,17 +1671,26 @@
     for (const id of selectedNodes) markNode(id, false);
     selectedNodes.clear();
     deselectConn();
+    cropFollowsSelection();
+  }
+  // Crop mode belongs to a SELECTED image: the arrows and Enter act on it, so
+  // once any selection change (Tab, ⌘K, select-all, box-select) drops the image
+  // they'd steer a crop nobody is looking at. Every selection path ends here.
+  function cropFollowsSelection() {
+    if (cropId && !selectedNodes.has(cropId)) exitCrop();
   }
   // select a single node (default), or add it to the current selection
   function selectNode(id, opts) {
     deselectConn();
     if (!(opts && opts.add)) { for (const sid of selectedNodes) if (sid !== id) markNode(sid, false); selectedNodes.clear(); }
     if (id && nodeEls.has(id)) { selectedNodes.add(id); markNode(id, true); }
+    cropFollowsSelection();
   }
   function toggleNodeSelection(id) {
     deselectConn();
     if (selectedNodes.has(id)) { selectedNodes.delete(id); markNode(id, false); }
     else if (nodeEls.has(id)) { selectedNodes.add(id); markNode(id, true); }
+    cropFollowsSelection();
   }
   // replace the node selection with exactly these ids (used by box-select)
   function setSelection(ids) {
@@ -1691,6 +1700,7 @@
     for (const id of next) if (!selectedNodes.has(id)) markNode(id, true);
     selectedNodes.clear();
     for (const id of next) if (nodeEls.has(id)) selectedNodes.add(id);
+    cropFollowsSelection();
   }
   function selectConn(id) {
     clearSelection();

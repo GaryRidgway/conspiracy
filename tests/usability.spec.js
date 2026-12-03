@@ -1692,6 +1692,32 @@ test('cropping an image moves the window, not the picture', { tag: '@cards' }, a
   expect(after.crop).toEqual(cropped.crop);
 });
 
+// CODE-REVIEW 8.4: crop mode ended on Escape/Enter/click-away but not on a
+// keyboard selection change, so after Tab the arrows kept panning the crop of
+// an image that was no longer selected, and the newly selected node sat still.
+test('Tab out of a crop ends it, and the arrows move the new selection', { tag: '@cards' }, async ({ page }) => {
+  const card = await addCardAt(page, 600, 450);
+  const cardId = await card.getAttribute('data-id');
+  await page.mouse.move(300, 300);
+  await pasteImage(page);
+  const node = page.locator('.node.image-node');
+  await expect(node).toHaveCount(1);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await node.dblclick();
+  await expect(node).toHaveClass(/cropping/);
+
+  await page.keyboard.press('Tab');
+  await expect(card).toHaveClass(/selected/);
+  await expect(node).not.toHaveClass(/cropping/);
+
+  const stored = () => page.evaluate((id) => JSON.parse(localStorage.getItem(
+    'whiteboard:board:' + localStorage.getItem('whiteboard:current'))).cards[id].x, cardId);
+  const x0 = await stored();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await expect.poll(stored).toBe(x0 + 10);
+});
+
 // Dragging inside the window is the other half: there the picture slides and the
 // node stays exactly where it sits on the board.
 test('panning inside a crop slides the picture, not the node', { tag: '@cards' }, async ({ page }) => {
