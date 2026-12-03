@@ -3261,6 +3261,9 @@
     for (const cid of connEls.keys()) drawConnection(cid);   // stowed arrows follow
     applyDockViewport();
     syncDockPanel();
+    // Trays skip layout against a root with no box (an item tab hides
+    // #dock-world), so buttons drawn meanwhile need it now that there is one.
+    layoutAttachments();
     scheduleFrameEval();               // the incoming tab's embeds become visible
     commit({ viewportOnly: true });
     flushViewport();                   // this device's arrangement saves immediately
@@ -3423,6 +3426,7 @@
     if (!dock || dock.minimized === !!min) return;
     dock.minimized = !!min;
     syncDockPanel();
+    if (!min) layoutAttachments();     // trays skipped while it measured 0 — see setActiveDockTab
     scheduleFrameEval();               // embeds pause/resume with visibility
     commit({ viewportOnly: true });
     flushViewport();

@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 49 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 50 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -681,7 +681,7 @@ or the click block is active.
 `docked + chainSize > DOCK_TRAY_MAX`, and apply the same check to chain
 candidates rooted on a card.
 
-### 7.4 — Low: a docked card's tray buttons come back unstyled after minimizing the panel or switching tabs — **confirmed**
+### 7.4 — Low: a docked card's tray buttons come back unstyled after minimizing the panel or switching tabs — **confirmed** · ✅ FIXED
 
 - While the panel is minimized, or another tab is active, a docked frame's
   buttons lose their tray layout, as they should (`layoutRoot` bails with no

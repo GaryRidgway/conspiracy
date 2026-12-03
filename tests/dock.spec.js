@@ -1820,3 +1820,65 @@ test('Clear removes pinned chips and the dock; undo restores them', { tag: ['@do
   await expect(page.locator('#dock-panel')).toBeVisible();
   await expect(page.locator('#dock-world [data-id="c_mem1"]')).toHaveCount(1);
 });
+
+// A tray can only be laid out against a root with a box. Minimized, or on a
+// tab that isn't showing, the root measures 0 and layout is skipped — and
+// nothing re-ran it when the panel came back, so buttons drawn meanwhile (a
+// reload is enough) stayed loose pills until the next edit.
+async function seedTwoTrayTabs(page) {
+  await page.evaluate(() => {
+    const id = 'b_traytabs';
+    const btn = (attachedTo) => ({ x: 0, y: 0, title: 'Go', kind: 'button', attachedTo, attachOrder: 1 });
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        f_a: { x: 100, y: 100, w: 500, h: 360, kind: 'frame', title: 'Alpha', dockMembers: ['c_a', 't_a'] },
+        c_a: { x: 160, y: 180, title: 'A', body: '' },
+        t_a: btn('c_a'),
+        f_b: { x: 1000, y: 100, w: 500, h: 360, kind: 'frame', title: 'Beta', dockMembers: ['c_b', 't_b'] },
+        c_b: { x: 1060, y: 180, title: 'B', body: '' },
+        t_b: btn('c_b'),
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Tray tabs', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#dock-rail .dock-rail-tab')).toHaveCount(2);
+}
+async function expectTray(page, btnId, cardId) {
+  const btn = page.locator(`#dock-world [data-id="${btnId}"]`);
+  await expect(btn).toHaveClass(/attached-bottom/);
+  const bb = await btn.boundingBox();
+  const cb = await page.locator(`#dock-world [data-id="${cardId}"]`).boundingBox();
+  expect(Math.abs(bb.y - (cb.y + cb.height))).toBeLessThanOrEqual(3);   // along the card's bottom
+}
+
+test('a docked card keeps its tray after the panel is restored from minimized', { tag: ['@dock', '@buttons'] }, async ({ page }) => {
+  await seedTwoTrayTabs(page);
+  const active = await page.locator('#dock-rail .dock-rail-tab.active').textContent();
+  const [btnId, cardId] = /Beta/.test(active) ? ['t_b', 'c_b'] : ['t_a', 'c_a'];
+  await expectTray(page, btnId, cardId);
+  await page.click('#dockMinBtn');
+  await expect(page.locator('#dock-panel')).toBeHidden();
+  await page.reload();                                       // buttons render while minimized
+  await expect(page.locator('#dock-panel')).toBeHidden();
+  await page.locator('#dock-rail .dock-rail-tab', { hasText: active.trim() }).click();
+  await expect(page.locator('#dock-panel')).toBeVisible();
+  await expectTray(page, btnId, cardId);
+});
+
+test('a docked card keeps its tray after switching back from an item tab', { tag: ['@dock', '@buttons'] }, async ({ page }) => {
+  await seedTwoTrayTabs(page);
+  // an ITEM tab hides #dock-world outright, so the region's trays can't lay out
+  const item = await addCardAt(page, 300, 650);
+  await dockNodeVia(page, item.locator('.card-header'));
+  await expect(page.locator('#dock-rail .dock-rail-tab')).toHaveCount(3);
+  await page.reload();                                       // trays render while it's active
+  await page.locator('#dock-rail .dock-rail-tab', { hasText: 'Alpha' }).click();
+  await expectTray(page, 't_a', 'c_a');
+});
