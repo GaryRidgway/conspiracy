@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 45 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 46 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -599,7 +599,7 @@ owners. Apply the dock exclusions **after** expanding. Same in
 **Fix:** in `startNodeDrag`, when Shift is held and the node isn't selected,
 return without dragging. Only fall back to `selectNode` without Shift.
 
-### 6.4 — Low: using the color-filter legend from the keyboard loses focus on every press — **confirmed**
+### 6.4 — Low: using the color-filter legend from the keyboard loses focus on every press — **confirmed** · ✅ FIXED
 
 - Enter/Space on a color dot (or ×) rebuilds the legend with `innerHTML = ''`
   (`app.js:1918`; handlers at `1934–1937`, `1947`). The focused button is

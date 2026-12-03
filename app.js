@@ -2096,6 +2096,11 @@
   function refreshColorFilter() {
     const used = colorsInUse();
     for (const key of [...colorFilter]) if (!used.has(key)) colorFilter.delete(key);
+    // The rebuild destroys the focused control; note it so a keyboard user
+    // isn't dropped back to the page after every toggle.
+    const ae = document.activeElement;
+    const hadFocus = colorFilterEl.contains(ae);
+    const focusKey = hadFocus ? ae.dataset.key : null;
     colorFilterEl.innerHTML = '';
     if (!used.size) {
       colorFilterEl.classList.add('hidden');
@@ -2107,6 +2112,7 @@
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'cf-dot' + (colorFilter.has(c.key) ? ' active' : '');
+      dot.dataset.key = c.key;
       dot.title = colorFilter.has(c.key) ? `Stop filtering ${c.label}` : `Show only ${c.label}`;
       dot.setAttribute('aria-label', dot.title);
       // the legend is rebuilt on every toggle, so this stays in sync with .active
@@ -2129,6 +2135,11 @@
       colorFilterEl.appendChild(clear);
     }
     colorFilterEl.classList.remove('hidden');
+    if (hadFocus) {
+      // same color if it survived; × that left with the filter → first dot
+      const sel = focusKey ? `.cf-dot[data-key="${focusKey}"]` : '.cf-clear';
+      (colorFilterEl.querySelector(sel) || colorFilterEl.querySelector('.cf-dot')).focus();
+    }
     applyColorFilter();
   }
 

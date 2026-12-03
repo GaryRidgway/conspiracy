@@ -795,6 +795,34 @@ test('clicking a legend dot spotlights that color and dims the rest', { tag: '@c
   await expect(B).not.toHaveClass(/filtered-out/);
 });
 
+// Every toggle rebuilds the legend, which used to destroy the focused button
+// and drop a keyboard user back to the page after each press.
+test('the color legend keeps keyboard focus across toggles', { tag: ['@cards', '@a11y'] }, async ({ page }) => {
+  const legend = page.locator('#color-filter');
+  const aid = await (await addCardAt(page, 300, 300)).getAttribute('data-id');
+  const bid = await (await addCardAt(page, 760, 320)).getAttribute('data-id');
+  await page.locator(`.node.card[data-id="${aid}"]`).click({ button: 'right' });
+  await page.locator('#context-menu .ctx-swatch[title="Red"]').click();
+  await page.locator(`.node.card[data-id="${bid}"]`).click({ button: 'right' });
+  await page.locator('#context-menu .ctx-swatch[title="Blue"]').click();
+  await expect(legend.locator('.cf-dot')).toHaveCount(2);
+
+  const red = legend.locator('.cf-dot[data-key="red"]');
+  await red.focus();
+  await page.keyboard.press('Enter');
+  await expect(red).toBeFocused();
+  await expect(red).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect(red).toBeFocused();
+  await expect(red).toHaveAttribute('aria-pressed', 'false');
+
+  await page.keyboard.press('Enter');                       // filter on → × appears
+  await legend.locator('.cf-clear').focus();
+  await page.keyboard.press('Enter');                       // × goes away with the filter
+  await expect(legend.locator('.cf-clear')).toHaveCount(0);
+  await expect(legend.locator('.cf-dot').first()).toBeFocused();
+});
+
 // Quick jump (⌘K): finding an item by its text flies the viewport to it —
 // the other half of "getting lost on the infinite canvas".
 test('quick jump finds a card by its text and flies the viewport to it', { tag: '@nav' }, async ({ page }) => {
