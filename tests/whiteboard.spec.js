@@ -576,6 +576,27 @@ test('the broken-link notice offers Undo only when the next undo restores the it
   await expect(page.locator('#link-notice .notice-show')).toBeHidden();
 });
 
+// Undo is decided when the notice opens, but the button lives for 6 s: an edit
+// made in that window must not be what the click reverts.
+test('the broken-link notice Undo does nothing stale after a later edit', { tag: ['@nav', '@undo'] }, async ({ page }) => {
+  const { target, targetId, body } = await linkedPair(page);
+  await target.locator('.card-delete').click();
+  await page.click('#unlink-keep');
+  await body.locator('a.node-link').click();
+  const notice = page.locator('#link-notice');
+  await expect(notice.locator('.notice-show')).toBeVisible();     // Undo offered…
+  const later = await makeCardAt(page, 500, 600, { title: 'Later' }); // …then an edit lands
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  const before = await board(page);
+  await notice.locator('.notice-show').click();
+  await expect(notice).toBeHidden();
+  await expect(later).toHaveCount(1);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await board(page)).toBe(before);                           // the edit survives
+  await expect(page.locator(`.node.card[data-id="${targetId}"]`)).toHaveCount(0);
+});
+
 test('a multi-delete asks once, ignores links inside the selection, and clears a button that targets an item', { tag: ['@nav', '@buttons'] }, async ({ page }) => {
   const { target, targetId, card, body } = await linkedPair(page);
   await page.click('#addButton');

@@ -7572,11 +7572,18 @@
     '<button class="notice-dismiss" type="button" title="Dismiss" aria-label="Dismiss">×</button>';
   document.body.appendChild(linkNotice);
   let linkNoticeTimer = null;
+  let linkNoticeId = null;
   const hideLinkNotice = () => { linkNotice.classList.add('hidden'); clearTimeout(linkNoticeTimer); };
   linkNotice.querySelector('.notice-dismiss').addEventListener('click', hideLinkNotice);
-  linkNotice.querySelector('.notice-show').addEventListener('click', () => { hideLinkNotice(); undo(); });
+  // Re-check at click time: the button lives 6 s, and an edit made meanwhile
+  // would otherwise be what this Undo reverts, with the item still gone.
+  linkNotice.querySelector('.notice-show').addEventListener('click', () => {
+    hideLinkNotice();
+    if (undoWouldRestore(linkNoticeId)) undo();
+  });
   // Offer Undo only when the very next undo step is the one that restores it.
   function explainBrokenLink(id) {
+    linkNoticeId = id;
     const canUndo = undoWouldRestore(id);
     linkNotice.querySelector('.notice-text').textContent = canUndo
       ? 'The item this links to was just deleted.'

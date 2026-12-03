@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 40 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 41 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1063,7 +1063,7 @@ the caret at the end of `bodyEl`). Clear it in `closeNodePicker`. Close the
 picker when the focused card changes. Capture the range on click too, not
 only on mousedown.
 
-### 11.2 — Medium: the deleted-link notice's Undo undoes the wrong thing if you edit first — **confirmed**
+### 11.2 — Medium: the deleted-link notice's Undo undoes the wrong thing if you edit first — **confirmed** · ✅ FIXED
 
 - Whether to offer Undo is decided once, when the notice opens
   (`app.js:7329`), but the button stays up for 6 s and calls plain `undo()`
