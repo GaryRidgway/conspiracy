@@ -3470,6 +3470,10 @@
     e.preventDefault();
     const pid = e.pointerId;
     const startX = e.clientX, startW = dock.width;
+    // Capture, or an embed in interact mode under the pointer swallows the
+    // moves and — worse — the release, leaving the width tracking a mouse with
+    // no button held. Captured events still bubble to the window listeners.
+    try { dockResizer.setPointerCapture(pid); } catch { /* synthetic pointer */ }
     const onMove = (ev) => {
       if (ev.pointerId !== pid) return;
       dock.width = Math.max(260, Math.min(innerWidth * 0.7, startW + (startX - ev.clientX)));
@@ -3480,11 +3484,14 @@
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      dockResizer.removeEventListener('lostpointercapture', onUp);
       commit({ viewportOnly: true });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    // losing capture any other way is a release too, so the drag can't stick
+    dockResizer.addEventListener('lostpointercapture', onUp);
   });
 
   // ════════════════════════════════════════════════════════

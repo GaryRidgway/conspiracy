@@ -1913,3 +1913,32 @@ test('a docked item card lists its buttons in order after a reload', { tag: ['@d
   await expect(page.locator('#dock-item [data-id="t_a"]')).toHaveClass(/attached-first/);
   await expect(page.locator('#dock-item [data-id="t_c"]')).toHaveClass(/attached-last/);
 });
+
+// CODE-REVIEW 7.7: the splitter listened on window without capturing the
+// pointer, so a release over an embed (its iframe eats the events) was lost and
+// the panel width kept following a mouse with no button held.
+test('releasing the panel splitter over an embed ends the resize', { tag: '@dock' }, async ({ page }) => {
+  const card = await addCardAt(page, 500, 300);
+  await dockNodeVia(page, card.locator('.card-header'));
+  await expect(page.locator('#dock-panel')).toBeVisible();
+  const width = () => page.locator('#dock-panel').evaluate((el) => el.getBoundingClientRect().width);
+  const rz = await page.locator('#dock-resizer').boundingBox();
+  const y = rz.y + rz.height / 2;
+  await page.mouse.move(rz.x + rz.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(rz.x - 40, y, { steps: 4 });
+  // an embed in interact mode under the pointer: a blank iframe over everything
+  await page.evaluate(() => {
+    const f = document.createElement('iframe');
+    f.id = 'eater';
+    f.src = 'about:blank';
+    f.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:99999';
+    document.body.appendChild(f);
+  });
+  await page.mouse.move(rz.x - 80, y, { steps: 4 });
+  await page.mouse.up();
+  await page.evaluate(() => document.getElementById('eater').remove());
+  const released = await width();
+  await page.mouse.move(rz.x - 300, y, { steps: 6 });   // no button held
+  expect(await width()).toBe(released);
+});

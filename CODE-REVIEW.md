@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 52 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 53 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -718,7 +718,7 @@ compare only against this root's own children.
 **Fix:** when pinning, detach buttons whose `attachedTo === id`, keeping their
 x/y. Skip chain candidates whose root is pinned.
 
-### 7.7 — Low: dragging the side-panel width handle over an embed you're interacting with gets stuck
+### 7.7 — Low: dragging the side-panel width handle over an embed you're interacting with gets stuck · ✅ FIXED
 
 - The splitter listens on `window` and never captures the pointer
   (`app.js:3242–3262`). Crossing an embed in interact mode, the iframe eats
