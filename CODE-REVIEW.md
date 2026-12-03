@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 48 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 49 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -670,7 +670,7 @@ or the click block is active.
 
 **Fix:** in `buildSnapCandidates`, skip region tabs (`isRegionTab(tid)`).
 
-### 7.3 — Low: a docked button chain can push a card's tray past its 3-tab limit — **confirmed**
+### 7.3 — Low: a docked button chain can push a card's tray past its 3-tab limit — **confirmed** · ✅ FIXED
 
 - Dragging the first button of a chain onto a card's tray moves its whole
   chain there. The capacity check counts only the card's existing buttons

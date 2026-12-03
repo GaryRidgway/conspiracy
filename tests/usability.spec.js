@@ -2834,6 +2834,52 @@ test('the dock snap preview shows on a coloured card too', { tag: '@buttons' }, 
   expect(outline).toMatch(/2px/);
 });
 
+// A chain's root drags its whole row along, so a tray must have room for all
+// of it — the cap used to count only the card's own tabs, and a 2-tab card
+// took a 3-button chain to make five slivers.
+test('a button chain that would overflow a card tray does not dock there', { tag: ['@buttons', '@dock'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem(key));
+    const btn = (x, y, extra) => ({ x, y, title: 'Go', kind: 'button', ...extra });
+    b.cards = {
+      c: { x: 400, y: 160, title: 'Card', body: '' },
+      t1: btn(400, 300, { attachedTo: 'c', attachOrder: 1 }),
+      t2: btn(460, 300, { attachedTo: 'c', attachOrder: 2 }),
+      r: btn(300, 600, {}),
+      r1: btn(360, 600, { attachedTo: 'r', attachOrder: 1 }),
+      r2: btn(420, 600, { attachedTo: 'r', attachOrder: 2 }),
+      solo: btn(800, 600, {}),
+    };
+    b.version++;
+    localStorage.setItem(key, JSON.stringify(b));
+  });
+  await page.reload();
+  const card = page.locator('.node[data-id="c"]');
+  const attachedToC = () => page.evaluate(() => {
+    const b = JSON.parse(localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current')));
+    return Object.keys(b.cards).filter((k) => b.cards[k].attachedTo === 'c').length;
+  });
+  const dragToTray = async (id) => {
+    const bb = await page.locator(`.node[data-id="${id}"]`).boundingBox();
+    const cb = await card.boundingBox();
+    await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cb.x + cb.width - 30, cb.y + cb.height + 10, { steps: 8 });
+    const lit = await page.locator('.snap-target').count();
+    await page.mouse.up();
+    return lit;
+  };
+
+  expect(await dragToTray('r')).toBe(0);                   // 2 + 3 > 3: no zone offered
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await attachedToC()).toBe(2);
+
+  expect(await dragToTray('solo')).toBe(1);                // 2 + 1 fits
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await attachedToC()).toBe(3);
+});
+
 // Regression: skipping the port-proximity read while a node is being dragged
 // must still CLEAR any port lit while grabbing it — a stuck-lit port stays
 // visible after the drop and (being a laid-out child) inflates the node's

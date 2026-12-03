@@ -2617,6 +2617,11 @@
       }
       return n;
     };
+    // A chain's root drags its whole row along (chains are flat: every member
+    // points at the root), so a card's tray must fit all of it, not just one.
+    // The snap button is never itself docked, so it isn't in any target's count.
+    const chainSize = 1 + countDocked(buttonId);
+    const trayFull = (tid) => countDocked(tid) + chainSize > DOCK_TRAY_MAX;
     const primary = [];   // frames + card trays, in original scan order
     for (const [tid, c] of Object.entries(board.cards)) {
       if (tid === buttonId || c.kind === 'button') continue;
@@ -2639,7 +2644,7 @@
         }
         primary.push({ frame: true, tid, end });
       } else {
-        primary.push({ frame: false, tid, tg, docked: countDocked(tid) });
+        if (!trayFull(tid)) primary.push({ frame: false, tid, tg });
       }
     }
     const chains = [];
@@ -2649,8 +2654,7 @@
       const root = dockRoot(tid);
       if (!root || root === buttonId) continue;   // never dock onto your own chain
       const rn = getNode(root);
-      if (rn && rn.data.kind !== 'frame' && rn.data.kind !== 'button' &&
-          countDocked(root) >= DOCK_TRAY_MAX) continue;
+      if (rn && rn.data.kind !== 'frame' && rn.data.kind !== 'button' && trayFull(root)) continue;
       const tg = nodeGeom(tid);
       if (tg) chains.push({ tid, tg });
     }
@@ -2664,8 +2668,7 @@
       if (cand.frame) {
         if (Math.abs(g.x - cand.end.x) < 40 &&
             g.y + g.h > cand.end.y - 10 && g.y < cand.end.y + cand.end.h + 10) return cand.tid;
-      } else if (cand.docked < DOCK_TRAY_MAX &&
-                 Math.abs(g.y - (cand.tg.y + cand.tg.h)) < 24 &&
+      } else if (Math.abs(g.y - (cand.tg.y + cand.tg.h)) < 24 &&
                  g.x + g.w > cand.tg.x && g.x < cand.tg.x + cand.tg.w) {
         return cand.tid;
       }
