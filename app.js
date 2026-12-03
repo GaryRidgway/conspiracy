@@ -2517,12 +2517,14 @@
     // no derived x/y to compute — and computing one anyway would write a
     // position measured against a box the panel owns. Just keep the ordering
     // (the tray's DOM order is the layout) and drop the widths the canvas set.
+    // Re-append every button unconditionally: skipping ones whose slot already
+    // "matches" doesn't sort, because each append shifts the slots after it.
     if (isDockItem(rid)) {
       tel.classList.add('has-dock');
       bids.forEach((bid, i) => {
         const bel = nodeEls.get(bid);
         bel.style.width = '';
-        if (dockItemTray.children[i] !== bel) dockItemTray.appendChild(bel);
+        dockItemTray.appendChild(bel);
         setDockClasses(bel, 'bottom', i === 0, i === bids.length - 1);
       });
       return;

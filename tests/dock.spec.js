@@ -1882,3 +1882,34 @@ test('a docked card keeps its tray after switching back from an item tab', { tag
   await page.locator('#dock-rail .dock-rail-tab', { hasText: 'Alpha' }).click();
   await expectTray(page, 't_a', 'c_a');
 });
+
+// CODE-REVIEW 7.5: an item tab's tray keeps its order by moving a button only
+// when its slot doesn't already hold it, but each move shifts every later
+// button, so [C,A,B] came out [B,A,C] — rounded ends on the wrong buttons.
+test('a docked item card lists its buttons in order after a reload', { tag: ['@dock', '@buttons'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_itemorder';
+    const btn = (title, attachOrder) => ({ x: 0, y: 0, title, kind: 'button', attachedTo: 'c_item', attachOrder });
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        c_item: { x: 100, y: 100, title: 'Item', body: '', dockMembers: [] },
+        t_c: btn('C', 3),            // key order C, A, B: the render order the bug scrambled
+        t_a: btn('A', 1),
+        t_b: btn('B', 2),
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Item order', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  const tray = page.locator('#dock-item .btn-node');
+  await expect(tray).toHaveCount(3);
+  expect(await tray.evaluateAll((els) => els.map((e) => e.dataset.id))).toEqual(['t_a', 't_b', 't_c']);
+  await expect(page.locator('#dock-item [data-id="t_a"]')).toHaveClass(/attached-first/);
+  await expect(page.locator('#dock-item [data-id="t_c"]')).toHaveClass(/attached-last/);
+});

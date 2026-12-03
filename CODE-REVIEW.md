@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 50 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 51 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -692,7 +692,7 @@ candidates rooted on a card.
 
 **Fix:** call `layoutAttachments()` after `syncDockPanel()` in both.
 
-### 7.5 — Low: a docked card's tray shows its buttons in the wrong order after reload — **confirmed**
+### 7.5 — Low: a docked card's tray shows its buttons in the wrong order after reload — **confirmed** · ✅ FIXED
 
 - `app.js:2318` re-appends a button only when `children[i] !== bel`. Appending
   shifts the earlier indices, so the loop doesn't produce the sorted order
