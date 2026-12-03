@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 57 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 58 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -821,7 +821,7 @@ arrow and Enter branches.
 **Fix:** filter targets to `inDock(t) === inDock(fromId)` in
 `startKbConnect`/`stepKbConnect`.
 
-### 8.8 — Low: changing an image's shape or color mid-crop drops the crop overlay behind neighbours
+### 8.8 — Low: changing an image's shape or color mid-crop drops the crop overlay behind neighbours · ✅ FIXED
 
 - `enterCrop` lifts the image to `z-index: 60` (`app.js:3723`). The context
   menu doesn't exit crop (`app.js:3911`), and its shape/color actions

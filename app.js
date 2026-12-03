@@ -2046,7 +2046,10 @@
   // stamps an explicit data.z above everything else. Values stay inside
   // #world's stacking context, so they can grow without ever covering the
   // fixed chrome. Frames are excluded — they sit at z -1 by design.
+  // An image mid-crop keeps its lift (CROP_Z) through any re-render — its
+  // ghost spills past the box and must stay over the neighbours it overlaps.
   function applyNodeZ(el, data) {
+    if (cropId && el.dataset.id === cropId) { el.style.zIndex = CROP_Z; return; }
     el.style.zIndex = data.z != null ? String(data.z) : '';
   }
   // Set (or clear, color=null) the color of the given nodes in one undo step.
@@ -3924,6 +3927,7 @@
   // put on the board). Nothing else to keep in step, no accept step to get wrong,
   // and every crop drag is an ordinary undoable edit like any other. ──
   const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 };
+  const CROP_Z = '60';
   let cropId = null;      // which image node is in crop mode (runtime only)
   let cropGhost = null;   // its whole-picture rect in world px, fixed while cropping
   let cropBusy = false;   // a crop gesture is in flight and owns the mode
@@ -3970,7 +3974,7 @@
     cropId = id;
     selectNode(id);
     el.classList.add('cropping');
-    el.style.zIndex = '60';        // the ghost spills outside the box; keep it above
+    applyNodeZ(el, data);          // the ghost spills outside the box; keep it above
     layoutCrop(id);
   }
 

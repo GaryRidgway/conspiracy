@@ -1692,6 +1692,34 @@ test('cropping an image moves the window, not the picture', { tag: '@cards' }, a
   expect(after.crop).toEqual(cropped.crop);
 });
 
+// CODE-REVIEW 8.8: cropping lifts the image (z 60) so the dimmed ghost spills
+// over its neighbours, but a shape/color change re-rendered it and reset the
+// stacking to the record's, burying the ghost mid-crop.
+test('a shape change mid-crop keeps the crop overlay on top', { tag: '@cards' }, async ({ page }) => {
+  await page.mouse.move(300, 300);
+  await pasteImage(page);
+  const node = page.locator('.node.image-node');
+  await expect(node).toHaveCount(1);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  const z = () => node.evaluate((el) => el.style.zIndex);
+  const normal = await z();
+  await node.dblclick();
+  await expect(node).toHaveClass(/cropping/);
+  const lifted = await z();
+  expect(lifted).not.toBe(normal);
+
+  await node.click({ button: 'right' });
+  await page.locator('#context-menu .ctx-shape[data-shape="circle"]').click();
+  await expect(node).toHaveAttribute('data-shape', 'circle');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await expect(node).toHaveClass(/cropping/);
+  expect(await z()).toBe(lifted);
+
+  await page.keyboard.press('Escape');
+  await expect(node).not.toHaveClass(/cropping/);
+  expect(await z()).toBe(normal);
+});
+
 // CODE-REVIEW 8.4: crop mode ended on Escape/Enter/click-away but not on a
 // keyboard selection change, so after Tab the arrows kept panning the crop of
 // an image that was no longer selected, and the newly selected node sat still.
