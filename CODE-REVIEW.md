@@ -306,7 +306,7 @@ already avoids caching a failed open for this exact reason.
 **Fix:** cache `null` only when the read succeeded and returned nothing;
 on an error, don't cache.
 
-### 3.5 — Low: the storage meter reads every image into memory to add up sizes
+### 3.5 — Low: the storage meter reads every image into memory to add up sizes · ➖ NO FIX NEEDED
 
 `ASSETS.usage` (`app.js:327`) does `getAll()` and sums `blob.size`. That loads
 every stored image at once just to read a number, which is slow and heavy on
@@ -314,6 +314,13 @@ a large library, on a phone especially.
 
 **Fix:** store `size` on the record at `put` time (`blob.size`) and sum it
 with a cursor. Fall back to the blob for old records.
+
+**Resolution (no code change):** the premise doesn't hold. A Blob read back
+from IndexedDB (Chrome, Firefox, Safari) is a handle to bytes on disk, and
+`.size` is metadata, so `getAll()` deserializes one small record per image
+without loading the image data. The cost is O(images) small reads, not
+O(bytes). Recording `size` at save time is still a cheap improvement and is
+listed in ROADMAP.md → *Scaling a very large board*. Not counted as fixed.
 
 ---
 

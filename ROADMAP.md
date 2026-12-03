@@ -160,6 +160,12 @@ isn't lost:
   limit, and doesn't transfer to a Drive file, so the premise needs
   redoing before the idea does. The keyed-map data model does keep the
   change mechanical whenever it's actually needed.
+- **Image sizes on the asset record.** `ASSETS.usage` sums `blob.size`
+  over a `getAll()`. That's cheap (IndexedDB blobs are disk handles, not
+  loaded bytes), but it still touches one record per image. Store `size` on
+  the record at save time and sum it with a cursor, falling back to
+  `blob.size` for records written before the field existed. (CODE-REVIEW
+  3.5.)
 
 ## Split app.js into modules
 
