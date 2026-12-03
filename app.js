@@ -335,7 +335,11 @@
       if (inflight.has(id)) return inflight.get(id);
       const p = run('readonly', (s) => s.get(id))
         .then((rec) => cache(id, rec && rec.blob))
-        .catch(() => cache(id, null))
+        // An ERROR isn't "not here" (IndexedDB can be briefly blocked by a
+        // version change in another tab): answer null now, cache nothing, so
+        // the next render asks again — the same reason open() never caches a
+        // failed open.
+        .catch(() => null)
         .finally(() => inflight.delete(id));
       inflight.set(id, p);
       return p;

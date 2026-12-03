@@ -1208,6 +1208,52 @@ test('export inlines image bytes; importing one puts them back in the store', { 
   await expect.poll(() => page.locator('.image-src').getAttribute('src')).toMatch(/^blob:/);
 });
 
+// A read that ERRORS (IndexedDB briefly blocked, say) isn't "no bytes here".
+// It used to be cached as missing, so the image stayed a placeholder until
+// reload no matter how many renders asked again.
+test('one failed asset read does not hide the image for the session', { tag: '@boards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const content = JSON.parse(localStorage.getItem(key));
+    content.cards['c_flaky'] = { kind: 'image', x: 200, y: 160, w: 80, h: 60, asset: 'a_flakyrd01' };
+    localStorage.setItem(key, JSON.stringify(content));
+  });
+  await page.evaluate(() => new Promise((res, rej) => {
+    const req = indexedDB.open('whiteboard', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+    };
+    req.onsuccess = () => {
+      const t = req.result.transaction('assets', 'readwrite');
+      t.objectStore('assets').put({ id: 'a_flakyrd01', blob: new Blob(['x'], { type: 'image/png' }), w: 4, h: 3, added: 0 });
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    };
+    req.onerror = () => rej(req.error);
+  }));
+  await page.addInitScript(() => {
+    const real = IDBObjectStore.prototype.get;
+    let failed = false;
+    IDBObjectStore.prototype.get = function (k) {
+      if (k === 'a_flakyrd01' && !failed) { failed = true; throw new DOMException('blocked', 'InvalidStateError'); }
+      return real.call(this, k);
+    };
+  });
+  await page.reload();
+  const node = page.locator('.node[data-id="c_flaky"]');
+  await expect(node).toHaveClass(/asset-missing/);
+
+  // any later render asks again — here, an edit and its undo
+  const card = await addCardAt(page, 600, 400);
+  await expect(card).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(700, 650);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(node).not.toHaveClass(/asset-missing/);
+  await expect(node.locator('.image-src')).toHaveAttribute('src', /^blob:/);
+});
+
 // An asset no board refers to any more is dead weight in a store whose whole
 // purpose is headroom. Reaped at boot — the only point where undo history
 // can't still be holding a reference.

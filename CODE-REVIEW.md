@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 44 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 45 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -295,7 +295,7 @@ ones deleted recently.
 ping or a short-lived heartbeat key), or track a "last referenced" time per
 asset and give deleted references the same grace window.
 
-### 3.4 — Low: one failed read hides an image for the rest of the session
+### 3.4 — Low: one failed read hides an image for the rest of the session · ✅ FIXED
 
 `ASSETS.url` caches `null` when the read fails (`.catch(() => cache(id, null))`,
 `app.js:303`), not only when the bytes are truly missing. A transient failure,
