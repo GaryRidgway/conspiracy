@@ -1998,6 +1998,41 @@ test('a web link to another site with #node= stays a web link', { tag: '@cards' 
   await expect(page.locator('#link-notice')).toBeHidden();
 });
 
+// `/` and `/index.html` are one page. The same-page check compared paths
+// letter for letter, so a Copy-ID link written at one opened the app in a new
+// tab at the other instead of jumping to its item.
+test('a deep link works whether the page is / or /index.html', { tag: '@nav' }, async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => {
+    const o = location.origin;
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        a: { x: 200, y: 200, title: 'A', body:
+          `<a href="${o}/index.html#node=b">long</a> and <a href="${o}/#node=b">short</a>` },
+        b: { x: 1400, y: 900, title: 'B', body: '' },
+      },
+      connections: {}, iframes: {},
+    }));
+  });
+  for (const [path, which] of [['/', 'long'], ['/index.html', 'short']]) {
+    await page.goto(path + '#node=a');   // A in view: the last pass framed B
+    await page.reload();                 // a hash-only goto doesn't load the seed
+    await page.evaluate(() => { window.open = (u) => { window.__opened = u; return null; }; });
+    const link = page.locator('.node[data-id="a"] .card-body a', { hasText: which });
+    await expect(link).not.toHaveClass(/link-broken/);
+    await link.click();
+    await expect(page.locator('.node[data-id="b"]')).toHaveClass(/selected/);
+    expect(await page.evaluate(() => window.__opened)).toBeUndefined();
+  }
+  // Copy-ID at /index.html writes the one spelling every page reads
+  const b = page.locator('.node[data-id="b"]');
+  await b.hover();
+  await b.locator('.copy-link').click();
+  const origin = await page.evaluate(() => location.origin);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(origin + '/#node=b');
+});
+
 // CODE-REVIEW 11.6: sanitizeHtml kept `node-link` and `data-node` whatever the
 // href, so shared content could dress an outside URL as a board chip (without
 // target/rel), or point the chip and its href at different items.

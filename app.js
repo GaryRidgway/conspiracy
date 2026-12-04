@@ -6559,8 +6559,11 @@
   // Copy a #node=<id> deep link to the clipboard; opening that link frames
   // the node (see focusFromHash). Inline links inside cards are a future,
   // WYSIWYG-dependent enhancement; this is the navigation primitive.
+  // `/app/` and `/app/index.html` serve the same page: one spelling for links
+  // we write, and either accepted in links we read.
+  const pagePath = (p) => p.replace(/\/index\.html$/i, '/');
   function nodeLink(id) {
-    return location.origin + location.pathname + '#node=' + encodeURIComponent(id);
+    return location.origin + pagePath(location.pathname) + '#node=' + encodeURIComponent(id);
   }
   // A Copy-ID link names a board item, not a web page. Everywhere a URL is
   // accepted (card links, button links), "#node=<id>" — bare or inside the
@@ -6576,7 +6579,7 @@
     if (base) {
       let u;
       try { u = new URL(base, location.href); } catch { return null; }
-      if (u.origin !== location.origin || u.pathname !== location.pathname) return null;
+      if (u.origin !== location.origin || pagePath(u.pathname) !== pagePath(location.pathname)) return null;
     }
     return safeDecode(m[1]);
   }

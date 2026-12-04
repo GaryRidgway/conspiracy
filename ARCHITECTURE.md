@@ -862,7 +862,9 @@ paste, at most one warning per session (the latch is set when something is
 Deep links: `#board=<id>` opens a board, `#node=<id>` frames a node. A
 Copy-ID link pasted *back into the app* (card links, button links) is
 recognized by `deepLinkNodeId()` and navigates in place — it must never
-open the app in a second tab.
+open the app in a second tab. "This app" means same origin and same page,
+with `/` and `/index.html` the same page (`pagePath`); Copy-ID writes the `/`
+form. Another origin is a web link, even a dev server of this app.
 
 Links to a deleted item. **Deleting never silently rewrites other content:**
 `deleteNodes()` (one commit for the whole selection, so one ⌘Z restores it)
