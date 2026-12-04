@@ -1,11 +1,15 @@
 # Architecture
 
-An infinite-canvas whiteboard: vanilla JS, no build step, no runtime
-dependencies. Three files are the whole app — `index.html` (static shell,
-modals, toolbars), `styles.css`, and `app.js` (one IIFE, all logic — long
-enough that you navigate it by its section banners, not by reading it
-end to end). `config.js` holds the Google OAuth client id + Picker API key
-(origin-restricted, safe to commit — see SETUP-google-drive.md).
+An infinite-canvas whiteboard in vanilla JS. Today it has no build step
+and no runtime dependencies, and three files are the whole app —
+`index.html` (static shell, modals, toolbars), `styles.css`, and `app.js`
+(one IIFE, all logic — long enough that you navigate it by its section
+banners, not by reading it end to end). `config.js` holds the Google OAuth
+client id + Picker API key (origin-restricted, safe to commit — see
+SETUP-google-drive.md). That layout is how the app was built, not a design
+constraint; splitting `app.js` is planned (ROADMAP.md → *Split app.js into
+modules*). The invariants in this document are what bind, whatever the
+file layout.
 
 Deployed as static files to GitHub Pages from `main`
 (https://garyridgway.github.io/conspiracy/, `.nojekyll`, no CI build).
@@ -1487,9 +1491,11 @@ the full suite still gates every commit. Conventions that prevent flakes:
 ## Conventions
 
 Comments explain *why* (constraints, rejected alternatives), section banners
-(`════`) split app.js; match them. No frameworks, no build step, no runtime
-deps — additions must justify themselves against "one file, view-source
-debuggable". Icons are self-hosted SVGs applied via CSS masks
+(`════`) split app.js; match them. The app currently has no frameworks,
+build step or runtime deps. That is how it was built, not a rule: a
+dependency or tool that is the better practice is fair to propose, as long
+as the app stays network-clean until the user opts into Drive. Icons are
+self-hosted SVGs applied via CSS masks
 (`-webkit-` longhands, not the shorthand).
 
 ## Deferred optimizations (decisions, not backlog noise)

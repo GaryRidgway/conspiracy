@@ -168,10 +168,14 @@ isn't lost:
 
 ## Split app.js into modules
 
-`app.js` is one IIFE of ~9,500 lines; `MAP.md` and the section banners are
-what keep it navigable. Split it into native ES modules (`<script
-type="module">`), which keeps the no-build-step rule: the browser loads
-them directly from Pages.
+`app.js` is one IIFE of ~10,000 lines; `MAP.md` and the section banners are
+what keep it navigable. Split it into separate files, following current
+best practice for a static web app. Native ES modules (`<script
+type="module">`) need no build step, since the browser loads them directly
+from Pages; a bundler, dependencies or dev tooling are also open if they
+serve the app better. That choice belongs to the refactor, not to the
+app's current layout. A build step that changes what Pages serves needs a
+deploy workflow.
 
 - **Seams already exist.** The banner sections are the module boundaries,
   and `MAP.md` lists them. Pure logic (three-way merge, `normalizeBoard`,

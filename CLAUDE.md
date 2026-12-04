@@ -1,8 +1,12 @@
 # Infinite Whiteboard
 
 Vanilla JS infinite-canvas whiteboard with optional Google Drive sync.
-No build step, no frameworks, no runtime dependencies: `index.html` +
-`styles.css` + `app.js` (one IIFE, section banners) are the whole app.
+Today `index.html` + `styles.css` + `app.js` (one IIFE, section banners)
+are the whole app, with no build step and no runtime dependencies. That
+is the current state, not a requirement: splitting `app.js` into files is
+planned (ROADMAP.md → *Split app.js into modules*), and a build step,
+dependencies or dev tooling are open to adopt where they are the better
+practice for a static web app. What binds is under **Hard rules**.
 
 **Read `ARCHITECTURE.md` before touching sync, merge, persistence, node
 kinds, or keyboard handling** — it records invariants that were learned
@@ -25,10 +29,11 @@ lists every section with a one-line gist and a unique grep marker
 - `npm run map` — regenerate `MAP.md` + the `ARCHITECTURE.md` contents from
   the `app.js` section banners. Run it after adding, removing or retitling a
   section; the `@docs` tests fail while either is stale.
-- No build/lint step **for the app** — it runs by serving the repo root, and
+- No build/lint step for the app yet — it runs by serving the repo root, and
   nothing in `tools/` runs at load or deploy time. `tools/` holds developer
-  tooling only (doc generation, `bench-commit.mjs`), so it is not the build
-  step this rule forbids.
+  tooling only (doc generation, `bench-commit.mjs`). Adding a build or lint
+  step is allowed; one that changes what Pages serves also needs a deploy
+  workflow, so raise it with the user first.
 - `node tools/bench-commit.mjs` — per-keystroke commit cost against boards up
   to the storage ceiling. Needs the dev server on :8123; not part of `npm
   test`. Re-run before re-litigating the undo-snapshot cost (ARCHITECTURE.md →
