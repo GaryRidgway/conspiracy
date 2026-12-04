@@ -8755,7 +8755,11 @@
         updateDriveUI();
         return;
       }
-      saveBoardContent(id, content);     // cache the just-fetched Drive content locally
+      // Cache it locally, or stop: in sync with no cache, it loaded empty and the next sync pushed that over Drive.
+      if (!saveBoardContent(id, content)) {
+        saveLibrary(loadLibrary().filter((b) => b.id !== id)); updateDriveUI();
+        return showStorageNotice('There isn’t room on this device to open “' + entry.name + '”. It’s unchanged on Drive — export or delete a board here, then try again.');
+      }
       setDriveSyncMeta(id, content.version, meta.version);   // we are now in sync with Drive
       saveBase(id, content);             // fetched state is the merge base
       if (leaveCurrentBoard()) loadAndShow(id);   // flush ours, then load the cache we just wrote

@@ -3802,6 +3802,36 @@ test('opening a non-current library board from Drive keeps its unsynced edits', 
   expect(await storedCardIds(page, aId)).toContain(local);
 });
 
+// A full browser refuses the new board's cache write. The open went on anyway:
+// marked in sync with Drive, it loaded an empty board (no cache to read) at
+// version 0, and the first sync read that as a local edit and pushed it.
+test('opening a Drive board with no room to cache it leaves Drive untouched', { tag: '@boards' }, async ({ page }) => {
+  const remote = { schema: 1, version: 5, cards: {
+    r1: { x: 100, y: 100, title: 'one', body: '' }, r2: { x: 400, y: 100, title: 'two', body: '' },
+  }, connections: {}, iframes: {} };
+  await bootWithFakeDrive(page, { files: [{ id: 'fx', name: 'Elsewhere.whiteboard.json', json: JSON.stringify(remote) }] });
+  const before = await page.evaluate(() => localStorage.getItem('whiteboard:current'));
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k.startsWith('whiteboard:board:') && this.getItem(k) === null) throw new DOMException('full', 'QuotaExceededError');
+      return set.call(this, k, v);
+    };
+  });
+  await pickInDrive(page, 'fx');
+  if (await page.locator('#openDriveBtn').isHidden()) await page.click('#boardMenuBtn');
+  await page.click('#openDriveBtn');
+
+  await expect(page.locator('#storage-notice .notice-text')).toContainText('Elsewhere');
+  expect(await page.evaluate(() => localStorage.getItem('whiteboard:current'))).toBe(before);
+  const lib = await page.evaluate(() => JSON.parse(localStorage.getItem('whiteboard:library')));
+  expect(lib.some((b) => b.driveFileId === 'fx')).toBe(false);
+  // give a would-be push its chance, then Drive must still hold both cards
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  expect(await driveCardIds(page, 'fx')).toEqual(['r1', 'r2']);
+  expect(await page.evaluate(() => window.__drive.files.fx.version)).toBe(1);
+});
+
 // The fake above replaces listChildren wholesale, so this drives the REAL one
 // against a stubbed fetch (still network-clean). Drive pages its listings; an
 // assets folder past one page made sync re-upload whatever the first missed.
