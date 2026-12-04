@@ -2025,16 +2025,17 @@ test('only a #node= link is a board chip, and its target comes from the href', {
   await expect(body.locator('a', { hasText: 'mixed' })).toHaveAttribute('data-node', 'c');
 });
 
-// CODE-REVIEW 11.7: BOOT was an unguarded run of calls, so one throw while
-// rendering skipped everything after it — undo baseline, hash links, Drive
-// sync, the offline shell — silently. Simulate an unforeseen bad record.
-test('a record that throws while rendering does not stop the rest of startup', { tag: '@boards' }, async ({ page }) => {
+// CODE-REVIEW 11.7: BOOT was an unguarded run of calls, so one throw skipped
+// everything after it — hash links, Drive sync, the offline shell — silently.
+// The fault goes in a step that draws no cards (the board list): a card that
+// throws is now caught per card (drawNodeSafely), so it would never reach a
+// boot step and this test would pass without the step guard it exists for.
+test('a startup step that throws does not stop the rest of startup', { tag: '@boards' }, async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem('whiteboard', JSON.stringify({
       schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
       cards: {
         a: { x: 200, y: 200, title: 'A', body: '' },
-        bad: { x: 400, y: 200, title: 'Bad', body: '' },
         b: { x: 600, y: 600, title: 'B', body: '' },
       },
       connections: {}, iframes: {},
@@ -2044,9 +2045,9 @@ test('a record that throws while rendering does not stop the rest of startup', {
     const orig = Node.prototype.appendChild;
     let thrown = false;
     Node.prototype.appendChild = function (child) {
-      if (!thrown && child && child.dataset && child.dataset.id === 'bad') {
+      if (!thrown && child && child.classList && child.classList.contains('board-row')) {
         thrown = true;
-        throw new Error('simulated bad record');
+        throw new Error('simulated startup failure');
       }
       return orig.call(this, child);
     };
@@ -2055,12 +2056,11 @@ test('a record that throws while rendering does not stop the rest of startup', {
   await expect(page.locator('#storage-notice')).toBeVisible();
   await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
 
-  // the hash listener was still installed (a renders before the bad record)
-  await page.evaluate(() => { location.hash = '#node=a'; });
-  await expect(page.locator('.node[data-id="a"]')).toHaveClass(/selected/);
+  // the steps after the board list still ran: the hash listener is installed
+  await page.evaluate(() => { location.hash = '#node=b'; });
+  await expect(page.locator('.node[data-id="b"]')).toHaveClass(/selected/);
 
-  // and the undo baseline was taken: a new card undoes away (counted in
-  // storage — adding a card hydrates the ones the failed render skipped)
+  // and editing works end to end: a new card saves and undoes away
   const stored = () => page.evaluate(() => {
     const raw = localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'));
     return Object.keys(JSON.parse(raw).cards).length;
@@ -2068,10 +2068,10 @@ test('a record that throws while rendering does not stop the rest of startup', {
   await page.click('#addCard');
   await page.keyboard.press('Escape');
   await expect(page.locator('#saveState')).toHaveText('saved');
-  expect(await stored()).toBe(4);
+  expect(await stored()).toBe(3);
   await page.click('#undoBtn');
   await expect(page.locator('#saveState')).toHaveText('saved');
-  expect(await stored()).toBe(3);
+  expect(await stored()).toBe(2);
 });
 
 // Follow-up to 11.7: one card that throws while drawing stopped the render
