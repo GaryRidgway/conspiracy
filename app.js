@@ -7152,8 +7152,10 @@
   function orderedNodeIds() {
     hydrateAll();          // Tab order must cover the whole board
     return [...nodeEls.keys()]
-      // stowed nodes (inactive dock tabs) are invisible — don't cycle into them
-      .filter((id) => !inDock(id) || inActiveDock(id))
+      // stowed nodes (inactive dock tabs) are invisible — don't cycle into them;
+      // nor into a docked frame, hidden on the canvas but still holding a box
+      // (Tab and keyboard connect both read this list)
+      .filter((id) => (!inDock(id) || inActiveDock(id)) && !isRegionTab(id))
       .map((id) => ({ id, g: nodeGeom(id) }))
       .filter((o) => o.g)
       .sort((a, b) => (a.g.y - b.g.y) || (a.g.x - b.g.x))
@@ -7219,7 +7221,7 @@
     const cx = cg.x + cg.w / 2, cy = cg.y + cg.h / 2;
     let best = null, bestScore = Infinity;
     for (const id of nodeEls.keys()) {
-      if (id === cur) continue;
+      if (id === cur || isRegionTab(id)) continue;   // a docked frame isn't on the canvas
       const g = nodeGeom(id);
       if (!g) continue;
       const dx = (g.x + g.w / 2) - cx, dy = (g.y + g.h / 2) - cy;

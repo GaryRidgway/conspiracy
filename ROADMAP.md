@@ -230,16 +230,18 @@ the other window (`dockMembers`). Each one that forgot became its own bug:
   (`CODE-REVIEW.md` 7.2, fixed with a check in `buildSnapCandidates`);
 - keyboard connect could aim from the canvas at a side-panel node, making an
   arrow that's hidden immediately (8.7, fixed with a same-window check in
-  `kbConnectTargets`). It can still aim at a docked frame's hidden outline,
-  drawing an arrow to empty canvas — the region-tab check it doesn't have;
+  `kbConnectTargets`);
+- Tab, Alt+Arrow and keyboard connect could land on a docked frame's hidden
+  outline (fixed with `isRegionTab` checks in `orderedNodeIds` and
+  `spatialNav`);
 - box-select already has the check (`isRegionTab` in its scan).
 
 A tag or class on the element wouldn't help: the scans iterate records, not
 elements, and would still have to test for it. What would help is one
 helper — e.g. `canvasTargets(windowGroup)` — that yields only the nodes
-visible and interactive in that window, with snapping, box-select and
-keyboard connect built on it. A new kind of hidden or stowed node then gets
+visible and interactive in that window, with snapping, box-select, keyboard
+navigation and keyboard connect built on it. A new kind of hidden or stowed node then gets
 excluded in one place instead of in every scan.
 
-Small and local, but it changes three gestures at once, so it wants its own
+Small and local, but it changes four scans at once, so it wants its own
 change with tests for each, not a ride-along on a single fix.

@@ -2012,3 +2012,52 @@ test('a node added from the panel menu undoes in one step', { tag: '@dock' }, as
   await expect(page.locator('#saveState')).toHaveText('saved');
   await expect(page.locator('.node.card')).toHaveCount(0);   // gone, not moved to the canvas
 });
+
+// A docked frame leaves the canvas (`.frame-docked`, visibility only, so it
+// keeps a box) — and the keyboard target list didn't skip it: Tab selected an
+// invisible frame, Alt+Arrow jumped to it, and C aimed an arrow at empty canvas.
+test('keyboard navigation and connect skip a docked frame', { tag: ['@dock', '@a11y'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_kbdocked';
+    const content = {
+      schema: 1, version: 3,
+      cards: {
+        a: { x: 200, y: 200, title: 'A', body: '' },
+        f: { x: 380, y: 150, w: 200, h: 150, kind: 'frame', title: 'Docked', dockMembers: [] },
+        b: { x: 700, y: 200, title: 'B', body: '' },
+      },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Kb docked', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  await expect(page.locator('#world [data-id="f"]')).toHaveClass(/frame-docked/);
+  const selected = () => page.evaluate(() => [...document.querySelectorAll('.node.selected')].map((e) => e.dataset.id).join());
+  const a = page.locator('#world [data-id="a"]');
+
+  // Tab through everything
+  await a.click({ position: { x: 10, y: 10 } });
+  const tabbed = [];
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); tabbed.push(await selected()); }
+  expect(tabbed).not.toContain('f');
+
+  // Alt+Arrow toward it passes over it
+  await a.click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Alt+ArrowRight');
+  expect(await selected()).toBe('b');
+
+  // keyboard connect never aims at it
+  await a.click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('c');
+  const aimed = [];
+  for (let i = 0; i < 3; i++) {
+    aimed.push(await page.locator('.node.drop-target').getAttribute('data-id'));
+    await page.keyboard.press('Tab');
+  }
+  expect(aimed).not.toContain('f');
+  await page.keyboard.press('Escape');
+});
