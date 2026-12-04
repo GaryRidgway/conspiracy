@@ -1976,3 +1976,24 @@ test('a link to a built-in name like constructor is marked broken', { tag: '@car
   await link.click();
   await expect(page.locator('#link-notice .notice-text')).toHaveText('The item this links to was deleted.');
 });
+
+// CODE-REVIEW 11.5: deepLinkNodeId matched `#node=` in ANY URL, so an outside
+// web link with that fragment was marked deleted and never opened.
+test('a web link to another site with #node= stays a web link', { tag: '@cards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: { a: { x: 200, y: 200, title: 'A',
+        body: 'see <a href="https://example.com/docs#node=intro">docs</a>' } },
+      connections: {}, iframes: {},
+    }));
+  });
+  await page.reload();
+  await page.evaluate(() => { window.open = (u) => { window.__opened = u; return null; }; });   // stay offline
+  const link = page.locator('.node[data-id="a"] .card-body a');
+  await expect(link).toHaveCount(1);
+  await expect(link).not.toHaveClass(/link-broken/);
+  await link.click();
+  expect(await page.evaluate(() => window.__opened)).toBe('https://example.com/docs#node=intro');
+  await expect(page.locator('#link-notice')).toBeHidden();
+});

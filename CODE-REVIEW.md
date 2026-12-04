@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 63 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 64 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1107,7 +1107,7 @@ rebuild or update names in place, and re-render when the rename ends.
 **Fix:** use `Object.hasOwn(board.cards, id)` (and for `iframes`) in
 `getNode`.
 
-### 11.5 — Low: any web link containing `#node=` is treated as a deleted board item
+### 11.5 — Low: any web link containing `#node=` is treated as a deleted board item · ✅ FIXED
 
 - `linkTargetId` (`app.js:7293`) falls back to `deepLinkNodeId(href)`, which
   matches `#node=` in **any** URL (`app.js:6205`). A pasted link like

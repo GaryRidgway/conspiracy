@@ -6547,9 +6547,20 @@
   // A Copy-ID link names a board item, not a web page. Everywhere a URL is
   // accepted (card links, button links), "#node=<id>" — bare or inside the
   // full deep link — should navigate on THIS board, not open a new tab.
+  // A bare `#node=` fragment, or a full URL to THIS app (what Copy-ID writes).
+  // Any other site's URL is a web link even if its fragment happens to say
+  // node= — read as a deep link, it showed as a deleted item and never opened.
   function deepLinkNodeId(str) {
-    const m = String(str || '').match(/#node=([^\s&]+)/);
-    return m ? safeDecode(m[1]) : null;
+    const s = String(str || '').trim();
+    const m = s.match(/#node=([^\s&]+)/);
+    if (!m) return null;
+    const base = s.slice(0, m.index);
+    if (base) {
+      let u;
+      try { u = new URL(base, location.href); } catch { return null; }
+      if (u.origin !== location.origin || u.pathname !== location.pathname) return null;
+    }
+    return safeDecode(m[1]);
   }
   function copyNodeLink(id, btn) {
     const flash = () => {
