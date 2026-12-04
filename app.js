@@ -4946,7 +4946,11 @@
     // which window does this arrow live in? Both ends in the docked panel →
     // the panel's SVG; both on the canvas → the main SVG; one on each side →
     // hidden (records survive; the arrow returns when the ends reunite)
-    const spanning = inDock(data.from) !== inDock(data.to);
+    // A docked frame is in neither window: hidden on the canvas (it keeps its
+    // box, so a path would still compute — to an empty spot) and not a panel
+    // node either. Same treatment as spanning: hidden, record kept, back on undock.
+    const spanning = inDock(data.from) !== inDock(data.to) ||
+      isRegionTab(data.from) || isRegionTab(data.to);
     // An item-tab endpoint needs no clause of its own: it has no geometry, so
     // pathBetween returns null and the arrow collapses the way it does for a
     // pinned or not-yet-hydrated end. The record survives either way.

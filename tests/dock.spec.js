@@ -2061,3 +2061,38 @@ test('keyboard navigation and connect skip a docked frame', { tag: ['@dock', '@a
   expect(aimed).not.toContain('f');
   await page.keyboard.press('Escape');
 });
+
+// A docked frame leaves the canvas but keeps its box, so an arrow drawn to it
+// before docking kept pointing at the empty spot. It hides like a canvas↔panel
+// arrow does — record kept, back on undock.
+test('an arrow to a frame hides while the frame is docked', { tag: ['@dock', '@connections'] }, async ({ page }) => {
+  await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem(key));
+    b.cards = {
+      a: { x: 100, y: 200, title: 'A', body: '' },
+      f: { x: 500, y: 150, w: 300, h: 200, kind: 'frame', title: 'F' },
+    };
+    b.connections = { k: { from: 'a', to: 'f' } };
+    b.version++;
+    localStorage.setItem(key, JSON.stringify(b));
+  });
+  await page.reload();
+  const arrow = page.locator('#connections g.conn[data-id="k"]');
+  await expect(arrow).toBeVisible();
+  const stored = () => page.evaluate(() => !!JSON.parse(localStorage.getItem(
+    'whiteboard:board:' + localStorage.getItem('whiteboard:current'))).connections.k);
+
+  await dockViaMenu(page);
+  await expect(arrow).toBeHidden();
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await stored()).toBe(true);
+
+  await page.reload();                                  // drawn fresh while docked
+  await expect(page.locator('#dock-panel')).toBeVisible();
+  await expect(arrow).toBeHidden();
+
+  await page.click('#dockUndockBtn');
+  await expect(arrow).toBeVisible();
+  expect(await stored()).toBe(true);
+});

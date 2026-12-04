@@ -420,7 +420,10 @@ The invariants:
   rename and non-frame owners, so a frame is all it can hold.
 - Arrows: both ends in one window → that window's SVG (`#dock-connections`
   vs `#connections`, entries move via appendChild); one end each →
-  hidden, records intact. `url(#…)` marker refs resolve document-wide.
+  hidden, records intact. A docked frame counts as neither window (it's
+  hidden on the canvas but keeps its box, so a path would still compute — to
+  empty canvas): an arrow touching one hides the same way until undock.
+  `url(#…)` marker refs resolve document-wide.
 - While docked a frame can't move or resize (its rect anchors its tab's
   contents); undock first. An item can't either, for the opposite reason — it
   has no world coordinates at all. Deleting an owner (or
