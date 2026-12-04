@@ -8755,10 +8755,15 @@
         updateDriveUI();
         return;
       }
-      // Cache it locally, or stop: in sync with no cache, it loaded empty and the next sync pushed that over Drive.
+      // Cache the just-fetched Drive content locally. If it won't fit, stop
+      // here: marked in sync with no cache behind it, the board loaded empty at
+      // version 0, and the next sync pushed that empty board over Drive's.
       if (!saveBoardContent(id, content)) {
-        saveLibrary(loadLibrary().filter((b) => b.id !== id)); updateDriveUI();
-        return showStorageNotice('There isn’t room on this device to open “' + entry.name + '”. It’s unchanged on Drive — export or delete a board here, then try again.');
+        saveLibrary(loadLibrary().filter((b) => b.id !== id));
+        updateDriveUI();
+        showStorageNotice('There isn’t room on this device to open “' + entry.name + '”. ' +
+          'It’s unchanged on Drive — export or delete a board here, then try again.');
+        return;
       }
       setDriveSyncMeta(id, content.version, meta.version);   // we are now in sync with Drive
       saveBase(id, content);             // fetched state is the merge base

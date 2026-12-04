@@ -25,7 +25,9 @@ const read = (f) => readFileSync(path.join(root(), f), 'utf8');
 // unnavigable so that splitting it is a deliberate choice with a diff
 // attached, rather than something discovered years later. Raising the
 // ceiling is a fine outcome — doing it silently is not.
-const MAX_APP_LINES = 10_000;
+// Raised from 10,000 to finish the CODE-REVIEW fixes; splitting app.js into
+// smaller files is planned next, which should bring it back well under.
+const MAX_APP_LINES = 10_500;
 
 test('MAP.md and the ARCHITECTURE.md contents are up to date', { tag: '@docs' }, () => {
   let out;
