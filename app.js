@@ -5563,9 +5563,23 @@
   function renderNodeNow(id) {
     pendingNodes.delete(id);
     if (isPinned(id)) return;         // dock chrome — never materializes on canvas
-    if (board.cards[id]) renderCard(id);
-    else if (board.iframes[id]) renderIframe(id);
+    if (board.cards[id]) { if (!drawNodeSafely(renderCard, id)) return; }
+    else if (board.iframes[id]) { if (!drawNodeSafely(renderIframe, id)) return; }
     redrawConnectionsFor(id);       // arrows waiting on this endpoint draw now
+  }
+
+  // One node per try. Every full draw (boot, undo, pull, merge, board switch)
+  // and every lazy hydration loops over records nobody vetted; a throw on one
+  // used to abort the loop, hiding every node after it — and, mid-hydration,
+  // breaking Fit, search and Tab, which hydrate first. A failed node is skipped
+  // (and, already out of pendingNodes, not retried until the next full draw);
+  // its record is untouched, so nothing is lost.
+  function drawNodeSafely(render, id) {
+    try { render(id); return true; } catch (err) {
+      console.error('Could not draw ' + id, err);
+      showStorageNotice(BOARD_LOAD_FAILED, { label: 'Export', run: exportBoard });
+      return false;
+    }
   }
 
   // A docked group lays out as one unit — hydrating a chip without its card
@@ -5651,11 +5665,11 @@
     recomputeDockMembers();                      // sticky sets → parents, pre-render
     for (const id of Object.keys(board.cards)) {
       if (isPinned(id)) continue;                // lives in the pin dock, not the canvas
-      if (inDock(id) || nodeNearView(board.cards[id], 0.5)) renderCard(id);
+      if (inDock(id) || nodeNearView(board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
       else pendingNodes.add(id);
     }
     for (const id of Object.keys(board.iframes)) {
-      if (inDock(id) || nodeNearView(board.iframes[id], 0.5)) renderIframe(id);
+      if (inDock(id) || nodeNearView(board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
       else pendingNodes.add(id);
     }
     // connections after nodes exist so geometry is available; entries are
@@ -5710,11 +5724,11 @@
     recomputeDockMembers();          // sets first (parents drive rendering)…
     for (const id of Object.keys(board.cards)) {
       if (isPinned(id)) continue;
-      if (inDock(id) || nodeEls.has(id) || nodeNearView(board.cards[id], 0.5)) renderCard(id);
+      if (inDock(id) || nodeEls.has(id) || nodeNearView(board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
       else pendingNodes.add(id);
     }
     for (const id of Object.keys(board.iframes)) {
-      if (inDock(id) || nodeEls.has(id) || nodeNearView(board.iframes[id], 0.5)) renderIframe(id);
+      if (inDock(id) || nodeEls.has(id) || nodeNearView(board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
       else pendingNodes.add(id);
     }
     for (const id of Object.keys(board.connections)) renderConnection(id);
@@ -8851,6 +8865,7 @@
   const hideStorageNotice = () => storageNotice.classList.add('hidden');
   storageNotice.querySelector('.notice-dismiss').addEventListener('click', hideStorageNotice);
   // `action` = { label, run } adds a button; omit it for a bare statement.
+  const BOARD_LOAD_FAILED = 'Part of this board couldn’t load, so some of it may be missing. Try reloading; if it keeps happening, export the board.';
   function showStorageNotice(text, action) {
     storageNotice.querySelector('.notice-text').textContent = text;
     const btn = storageNotice.querySelector('.notice-show');
@@ -9953,8 +9968,7 @@
     }
   });
   if (bootFailed) {
-    showStorageNotice('Part of this board couldn’t load, so some of it may be missing. Try reloading; if it keeps happening, export the board.',
-      { label: 'Export', run: exportBoard });
+    showStorageNotice(BOARD_LOAD_FAILED, { label: 'Export', run: exportBoard });
   }
   // Offline shell (sw.js). Every byte of the user's work is already local — the
   // only thing that ever needed the network was the app itself. Registered last,

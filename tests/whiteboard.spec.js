@@ -2073,3 +2073,52 @@ test('a record that throws while rendering does not stop the rest of startup', {
   await expect(page.locator('#saveState')).toHaveText('saved');
   expect(await stored()).toBe(3);
 });
+
+// Follow-up to 11.7: one card that throws while drawing stopped the render
+// loop, hiding every card after it — and, off screen, the hydration that Fit,
+// search and Tab run first. Each node now draws on its own.
+const throwOnceDrawing = (page, badId) => page.addInitScript((bad) => {
+  const orig = Node.prototype.appendChild;
+  let thrown = false;
+  Node.prototype.appendChild = function (child) {
+    if (!thrown && child && child.dataset && child.dataset.id === bad) {
+      thrown = true;
+      throw new Error('simulated bad record');
+    }
+    return orig.call(this, child);
+  };
+}, badId);
+const seedCards = (page, cards) => page.evaluate((c) => {
+  localStorage.setItem('whiteboard', JSON.stringify({
+    schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 }, cards: c, connections: {}, iframes: {},
+  }));
+}, cards);
+
+test('a card that fails to draw does not hide the cards after it', { tag: '@boards' }, async ({ page }) => {
+  await seedCards(page, {
+    a: { x: 200, y: 200, title: 'A', body: '' },
+    bad: { x: 400, y: 200, title: 'Bad', body: '' },
+    b: { x: 600, y: 400, title: 'B', body: '' },
+  });
+  await throwOnceDrawing(page, 'bad');
+  await page.reload();
+  await expect(page.locator('.node[data-id="b"]')).toHaveCount(1);
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
+  await page.evaluate(() => { location.hash = '#node=b'; });
+  await expect(page.locator('.node[data-id="b"]')).toHaveClass(/selected/);
+});
+
+test('an off-screen card that fails to draw does not stop the rest drawing', { tag: '@boards' }, async ({ page }) => {
+  await seedCards(page, {
+    a: { x: 200, y: 200, title: 'A', body: '' },
+    far1: { x: 20000, y: 20000, title: 'F1', body: '' },
+    bad: { x: 20300, y: 20000, title: 'Bad', body: '' },
+    far2: { x: 20600, y: 20000, title: 'F2', body: '' },
+  });
+  await throwOnceDrawing(page, 'bad');
+  await page.reload();
+  await page.click('#zoomFit');                       // draws every remaining card
+  await expect(page.locator('.node[data-id="far1"]')).toHaveCount(1);
+  await expect(page.locator('.node[data-id="far2"]')).toHaveCount(1);
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
+});
