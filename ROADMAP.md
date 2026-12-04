@@ -164,8 +164,7 @@ isn't lost:
   over a `getAll()`. That's cheap (IndexedDB blobs are disk handles, not
   loaded bytes), but it still touches one record per image. Store `size` on
   the record at save time and sum it with a cursor, falling back to
-  `blob.size` for records written before the field existed. (CODE-REVIEW
-  3.5.)
+  `blob.size` for records written before the field existed.
 
 ## Split app.js into modules
 
@@ -187,8 +186,6 @@ them directly from Pages.
   module owns the function.
 - **Tooling follows.** `npm run map` and the `@docs` tests generate from
   `app.js` banners and would need to read per-file banners instead.
-- Best done as its own project, after the open code-review findings
-  (`CODE-REVIEW.md`), so fixes aren't rebased across a moving file layout.
 
 ## Docked buttons: position relative to their root
 
@@ -227,9 +224,9 @@ isn't really showing: a docked frame (`isRegionTab`) — hidden by
 the other window (`dockMembers`). Each one that forgot became its own bug:
 
 - button snapping attached to a docked frame's hidden title tab
-  (`CODE-REVIEW.md` 7.2, fixed with a check in `buildSnapCandidates`);
+  (fixed with a check in `buildSnapCandidates`);
 - keyboard connect could aim from the canvas at a side-panel node, making an
-  arrow that's hidden immediately (8.7, fixed with a same-window check in
+  arrow that's hidden immediately (fixed with a same-window check in
   `kbConnectTargets`);
 - Tab, Alt+Arrow and keyboard connect could land on a docked frame's hidden
   outline (fixed with `isRegionTab` checks in `orderedNodeIds` and
