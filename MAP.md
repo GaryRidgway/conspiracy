@@ -2,14 +2,14 @@
      Run `npm run map` after adding, removing or retitling a section;
      `npm run test:docs` fails while this file is stale. -->
 
-# Map of `app.js`
+# Map of `src/app.js`
 
-`app.js` is one IIFE split by section banners. Rather than reading it end
+`src/app.js` is one module split by section banners. Rather than reading it end
 to end, jump to a section by grepping its marker — each one matches exactly
 one line, and `npm run test:docs` fails if that ever stops being true:
 
 ```sh
-grep -n '//  PORTS' app.js
+grep -n '//  PORTS' src/app.js
 ```
 
 Sections in file order (40 total). See ARCHITECTURE.md for the

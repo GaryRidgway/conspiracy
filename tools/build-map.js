@@ -28,7 +28,7 @@ const at = (f) => path.join(ROOT, f);
 const read = (f) => fs.readFileSync(at(f), 'utf8');
 
 function build() {
-  const app = read('app.js');
+  const app = read('src/app.js');
   const secs = sections(app);
   if (!secs.length) throw new Error('found no section banners in app.js — has the banner style changed?');
 

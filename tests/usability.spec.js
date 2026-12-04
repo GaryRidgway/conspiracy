@@ -3436,7 +3436,7 @@ test('a local-only user gets no Drive chip and no Google scripts',
 async function trackGestureOrder(page) {
   await page.addInitScript(() => {
     window.__order = [];
-    window.open = (u) => { window.__order.push('app:open'); return null; };
+    window.open = () => { window.__order.push('app:open'); return null; };
     // Recorded, not called through — a real chooser would hang the run, and it's
     // reaching input.click() at all that proves the app got the gesture.
     HTMLInputElement.prototype.click = function () {

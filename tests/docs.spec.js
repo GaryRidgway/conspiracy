@@ -39,18 +39,33 @@ test('MAP.md and the ARCHITECTURE.md contents are up to date', { tag: '@docs' },
     });
   } catch (err) {
     // surface the generator's own message — it names the stale files and the fix
-    throw new Error(`${err.stdout || ''}${err.stderr || ''}`.trim() || String(err));
+    throw new Error(`${err.stdout || ''}${err.stderr || ''}`.trim() || String(err), { cause: err });
   }
   expect(out).toContain('current');
 });
 
 test(`app.js stays under ${MAX_APP_LINES.toLocaleString()} lines`, { tag: '@docs' }, () => {
-  const lines = read('app.js').split('\n').length;
+  const lines = read('src/app.js').split('\n').length;
   expect(
     lines,
     `app.js is ${lines.toLocaleString()} lines. Either split a section out, or raise ` +
       `MAX_APP_LINES here on purpose — the point is that crossing this is a decision.`
   ).toBeLessThanOrEqual(MAX_APP_LINES);
+});
+
+// Lint rides the suite for the same reason the map check does. Its job here
+// is `no-undef`: across modules, a missing import is a ReferenceError only on
+// the code path that touches it, which no test suite can promise to walk.
+test('eslint passes', { tag: '@docs' }, () => {
+  try {
+    execFileSync(path.join(root(), 'node_modules/.bin/eslint'), ['.'], {
+      cwd: root(),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    throw new Error(`${err.stdout || ''}${err.stderr || ''}`.trim() || String(err), { cause: err });
+  }
 });
 
 test('every ARCHITECTURE.md contents entry points at a real heading', { tag: '@docs' }, () => {

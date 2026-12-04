@@ -28,13 +28,14 @@
 // every successful online fetch refreshes its own entry, so a stale precache
 // self-heals on the next connected load. The version only tidies up entries for
 // files that no longer exist.
-const CACHE = 'whiteboard-shell-v1';
+const CACHE = 'whiteboard-shell-v2';
 
 const SHELL = [
   './',
   './index.html',
   './styles.css',
-  './app.js',
+  './src/main.js',
+  './src/app.js',
   './config.js',
   './icons/add.svg',
   './icons/button.svg',

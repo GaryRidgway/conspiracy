@@ -26,7 +26,6 @@ async function seedBoard(page, mutate) {
     const b = JSON.parse(localStorage.getItem(key) || 'null');
     if (!b || b.__seeded) return;
     b.__seeded = true;
-    // eslint-disable-next-line no-new-func
     new Function('b', fn)(b);
     b.version++;
     localStorage.setItem(key, JSON.stringify(b));

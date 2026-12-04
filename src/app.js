@@ -1,20 +1,3 @@
-(() => {
-  'use strict';
-
-  // Some privacy modes and policies make merely touching localStorage throw.
-  // Boot reads it in a dozen unguarded places, so probe once and explain,
-  // rather than die on the first read and leave a blank page.
-  try { window.localStorage.getItem('whiteboard:library'); }
-  catch (e) {
-    const msg = document.createElement('div');
-    msg.id = 'storage-blocked';
-    msg.setAttribute('role', 'alert');
-    msg.textContent = 'This browser is blocking storage for this site, so the whiteboard ' +
-      'can’t open. Allow site data (cookies) for this page, then reload.';
-    document.body.replaceChildren(msg);
-    return;
-  }
-
   // ════════════════════════════════════════════════════════
   //  DATA MODEL
   //  One board document. Keyed MAPS for every collection;
@@ -8007,7 +7990,7 @@
       // queryCommandState throws on some commands in some engines, and reports
       // against the document selection — which is still inside the body here,
       // because the buttons preventDefault their mousedown.
-      let on = false;
+      let on;
       try { on = document.queryCommandState(btn.dataset.cmd); } catch { on = false; }
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-pressed', String(on));
@@ -9958,62 +9941,65 @@
   //  referenced, and the Drive reconnect goes last — it has to ask for a
   //  token inside a real gesture's activation window.
   // ════════════════════════════════════════════════════════
-  const library = ensureLibrary();
-  currentBoardId = pickInitialBoardId(library);
-  writeKey(CURRENT_KEY, currentBoardId);
-  board = loadBoardContent(currentBoardId);
-  if (migrateLegacyDockMembers(currentBoardId)) { board.version++; saveBoardContent(currentBoardId, board); }
-  // docked-frame window CHROME: restore before first render (see loadAndShow)
-  // From here on every step runs even if an earlier one threw. A record nobody
-  // foresaw used to stop boot partway — no undo baseline, no hash links, and no
-  // Drive sync, the one thing that could repair the board — with no word why.
-  // The library and the board above stay unguarded: nothing works without them.
-  let bootFailed = false;
-  const bootStep = (fn) => {
-    try { fn(); } catch (err) { bootFailed = true; console.error('Startup step failed', err); }
-  };
-  bootStep(() => { dock = deriveDockTabs(loadDockChrome(currentBoardId)); });
-  bootStep(renderAll);
-  bootStep(updateEmptyState);
-  bootStep(() => { lastContent = contentSnapshot(); });   // baseline for undo history
-  bootStep(() => setSaveState('saved'));
-  bootStep(updateBoardMenuLabel);
-  bootStep(renderBoardMenu);
-  bootStep(focusFromHash);
-  window.addEventListener('hashchange', focusFromHash);
-  window.addEventListener('hashchange', onBoardHashChange);
-  bootStep(maybeReconcileCurrent);   // if connected (cached token) and the open board is Drive-backed, sync it
-  bootStep(startSyncPolling);        // keep the open Drive board fresh in the background
-  bootStep(updateDriveChip);
-  bootStep(() => migrateInlineImages(currentBoardId, board));   // legacy inline images → asset store
-  bootStep(() => ASSETS.persist());  // ask not to be evicted; a request, never a guarantee
-  // Reap orphaned image bytes once, off the boot path. Boot is the only safe
-  // moment (see collectUnusedAssets), and it's never urgent.
-  // GC first, so the pressure check measures what's actually still referenced.
-  bootStep(() => requestIdle(() => collectUnusedAssets().then(checkStoragePressure)));
-  // A returning opted-in user whose session token has expired. Warm the Google
-  // script NOW so the first-gesture reconnect calls for a token inside that
-  // gesture's activation window rather than after a cold cross-network fetch,
-  // which can outlast the window and fail for a reason that looks like consent.
-  bootStep(() => {
-    if (DRIVE.configured() && !DRIVE.isConnected() && localStorage.getItem(DRIVE_OPTED_KEY) === '1') {
-      DRIVE.warmup();
-      armDriveGestureHook();
-    }
-  });
-  if (bootFailed) {
-    showStorageNotice(BOARD_LOAD_FAILED, { label: 'Export', run: exportBoard });
-  }
-  // Offline shell (sw.js). Every byte of the user's work is already local — the
-  // only thing that ever needed the network was the app itself. Registered last,
-  // after `load`, and failure-tolerant on purpose: this is an enhancement, and
-  // a board that wouldn't open because a service worker didn't register would be
-  // a far worse trade than no offline at all. The path is relative so the scope
-  // follows the app, whether that's a site root or /conspiracy/.
-  if ('serviceWorker' in navigator) {
-    addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js')
-        .catch((e) => console.warn('Offline shell unavailable', e));
+  // Called by main.js once its storage probe passes. Everything above only
+  // defines things, so importing this module never touches storage itself.
+  export function boot() {
+    const library = ensureLibrary();
+    currentBoardId = pickInitialBoardId(library);
+    writeKey(CURRENT_KEY, currentBoardId);
+    board = loadBoardContent(currentBoardId);
+    if (migrateLegacyDockMembers(currentBoardId)) { board.version++; saveBoardContent(currentBoardId, board); }
+    // docked-frame window CHROME: restore before first render (see loadAndShow)
+    // From here on every step runs even if an earlier one threw. A record nobody
+    // foresaw used to stop boot partway — no undo baseline, no hash links, and no
+    // Drive sync, the one thing that could repair the board — with no word why.
+    // The library and the board above stay unguarded: nothing works without them.
+    let bootFailed = false;
+    const bootStep = (fn) => {
+      try { fn(); } catch (err) { bootFailed = true; console.error('Startup step failed', err); }
+    };
+    bootStep(() => { dock = deriveDockTabs(loadDockChrome(currentBoardId)); });
+    bootStep(renderAll);
+    bootStep(updateEmptyState);
+    bootStep(() => { lastContent = contentSnapshot(); });   // baseline for undo history
+    bootStep(() => setSaveState('saved'));
+    bootStep(updateBoardMenuLabel);
+    bootStep(renderBoardMenu);
+    bootStep(focusFromHash);
+    window.addEventListener('hashchange', focusFromHash);
+    window.addEventListener('hashchange', onBoardHashChange);
+    bootStep(maybeReconcileCurrent);   // if connected (cached token) and the open board is Drive-backed, sync it
+    bootStep(startSyncPolling);        // keep the open Drive board fresh in the background
+    bootStep(updateDriveChip);
+    bootStep(() => migrateInlineImages(currentBoardId, board));   // legacy inline images → asset store
+    bootStep(() => ASSETS.persist());  // ask not to be evicted; a request, never a guarantee
+    // Reap orphaned image bytes once, off the boot path. Boot is the only safe
+    // moment (see collectUnusedAssets), and it's never urgent.
+    // GC first, so the pressure check measures what's actually still referenced.
+    bootStep(() => requestIdle(() => collectUnusedAssets().then(checkStoragePressure)));
+    // A returning opted-in user whose session token has expired. Warm the Google
+    // script NOW so the first-gesture reconnect calls for a token inside that
+    // gesture's activation window rather than after a cold cross-network fetch,
+    // which can outlast the window and fail for a reason that looks like consent.
+    bootStep(() => {
+      if (DRIVE.configured() && !DRIVE.isConnected() && localStorage.getItem(DRIVE_OPTED_KEY) === '1') {
+        DRIVE.warmup();
+        armDriveGestureHook();
+      }
     });
+    if (bootFailed) {
+      showStorageNotice(BOARD_LOAD_FAILED, { label: 'Export', run: exportBoard });
+    }
+    // Offline shell (sw.js). Every byte of the user's work is already local — the
+    // only thing that ever needed the network was the app itself. Registered last,
+    // after `load`, and failure-tolerant on purpose: this is an enhancement, and
+    // a board that wouldn't open because a service worker didn't register would be
+    // a far worse trade than no offline at all. The path is relative so the scope
+    // follows the app, whether that's a site root or /conspiracy/.
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+          .catch((e) => console.warn('Offline shell unavailable', e));
+      });
+    }
   }
-})();

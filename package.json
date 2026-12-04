@@ -2,9 +2,10 @@
   "name": "conspiracy",
   "version": "1.0.0",
   "description": "",
-  "main": "app.js",
+  "main": "src/main.js",
   "scripts": {
     "test": "playwright test",
+    "lint": "eslint .",
     "map": "node tools/build-map.js",
     "test:a11y": "playwright test --grep @a11y",
     "test:boards": "playwright test --grep @boards",
@@ -26,6 +27,9 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@playwright/test": "^1.61.1"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.61.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }

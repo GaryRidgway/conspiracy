@@ -7,7 +7,7 @@
 //  lifts go to window, where every drag in the app listens.
 // ════════════════════════════════════════════════════════════════════════
 import { test, expect } from '@playwright/test';
-import { drag, addCardAt, worldScale, nodePos, installErrorGuard } from './helpers.js';
+import { addCardAt, worldScale, nodePos, installErrorGuard } from './helpers.js';
 
 const touch = (page, type, id, x, y) => page.evaluate(([type, id, x, y]) => {
   const target = type === 'pointerdown' ? document.elementFromPoint(x, y) : window;

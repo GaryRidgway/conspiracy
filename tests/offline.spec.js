@@ -90,7 +90,9 @@ test('the offline shell brings its stylesheet and icons with it', { tag: '@offli
 test('an online load takes the network copy, never a stale cached one', { tag: '@offline' }, async ({ page }) => {
   await awaitController(page);
   const planted = await page.evaluate(async () => {
-    const c = await caches.open('whiteboard-shell-v1');
+    // whichever version sw.js is on — the worker keeps exactly one shell cache
+    const [name] = await caches.keys();
+    const c = await caches.open(name);
     await c.put(new Request(new URL('styles.css', location.href).href),
       new Response('/* STALE PLANT */', { headers: { 'content-type': 'text/css' } }));
     return (await (await c.match(new URL('styles.css', location.href).href)).text());
@@ -103,7 +105,7 @@ test('an online load takes the network copy, never a stale cached one', { tag: '
 
   // and the fresh copy replaced the plant, so a later offline load isn't stale
   const afterwards = await page.evaluate(async () => {
-    const c = await caches.open('whiteboard-shell-v1');
+    const c = await caches.open((await caches.keys())[0]);
     const hit = await c.match(new URL('styles.css', location.href).href);
     return hit ? hit.text() : null;
   });
