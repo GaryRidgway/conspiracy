@@ -6,8 +6,9 @@ connected by labelled arrows.
 
 **[Open the board →](https://garyridgway.github.io/conspiracy/)**
 
-Vanilla JavaScript, currently with no build step, frameworks or runtime
-dependencies: `index.html` + `styles.css` + `app.js` are the whole app.
+Vanilla JavaScript as native ES modules, currently with no build step,
+frameworks or runtime dependencies: `index.html`, `styles.css` and the
+modules in `src/` are the whole app.
 Boards are stored in your browser; syncing them through your own Google
 Drive is optional and off by default, and the app makes no network
 requests until you opt in.

@@ -166,30 +166,18 @@ isn't lost:
   the record at save time and sum it with a cursor, falling back to
   `blob.size` for records written before the field existed.
 
-## Split app.js into modules
+## Loosen the module load-order chain
 
-`app.js` is one IIFE of ~10,000 lines; `MAP.md` and the section banners are
-what keep it navigable. Split it into separate files, following current
-best practice for a static web app. Native ES modules (`<script
-type="module">`) need no build step, since the browser loads them directly
-from Pages; a bundler, dependencies or dev tooling are also open if they
-serve the app better. That choice belongs to the refactor, not to the
-app's current layout. A build step that changes what Pages serves needs a
-deploy workflow.
-
-- **Seams already exist.** The banner sections are the module boundaries,
-  and `MAP.md` lists them. Pure logic (three-way merge, `normalizeBoard`,
-  `sanitizeHtml`, schema checks) moves first and can then be unit-tested
-  without a page.
-- **The hard part is shared mutable state.** `board`, `currentBoardId`,
-  `selectedNodes`, `pendingNodes`, `dock` and friends are closure variables
-  every section reads and writes. They need one owning module that
-  exports accessors, or a single state object, before anything else
-  moves, or the split just turns closure coupling into import cycles.
-- **Keep the test seams.** `window.__wb_*` hooks stay, set from whichever
-  module owns the function.
-- **Tooling follows.** `npm run map` and the `@docs` tests generate from
-  `app.js` banners and would need to read per-file banners instead.
+`app.js` became modules under `src/` by keeping its exact top-to-bottom
+evaluation order: each module's first import is the one before it
+(`ARCHITECTURE.md` → *Module layout*). That chain is what made the split
+safe without auditing every top-level statement, and also why most modules
+sit in one long import cycle. A module whose top level only *declares*
+things (functions, constants, nothing that runs) needs no place in it.
+Taking those out one by one — checking each top level, not just its
+imports — would leave the chain covering only modules that really run
+setup code, and would let more of the code load and be tested on its own,
+the way `src/model/` already is.
 
 ## Docked buttons: position relative to their root
 

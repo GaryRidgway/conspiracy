@@ -1,15 +1,12 @@
 # Architecture
 
-An infinite-canvas whiteboard in vanilla JS. Today it has no build step
-and no runtime dependencies, and three files are the whole app —
-`index.html` (static shell, modals, toolbars), `styles.css`, and `app.js`
-(one IIFE, all logic — long enough that you navigate it by its section
-banners, not by reading it end to end). `config.js` holds the Google OAuth
-client id + Picker API key (origin-restricted, safe to commit — see
-SETUP-google-drive.md). That layout is how the app was built, not a design
-constraint; splitting `app.js` is planned (ROADMAP.md → *Split app.js into
-modules*). The invariants in this document are what bind, whatever the
-file layout.
+An infinite-canvas whiteboard in vanilla JS: `index.html` (static shell,
+modals, toolbars), `styles.css`, and native ES modules under `src/` that
+the browser loads as-is — no bundler, no runtime dependencies (see
+*Module layout*). `config.js` holds the Google OAuth client id + Picker
+API key (origin-restricted, safe to commit — see SETUP-google-drive.md).
+That layout is the current state, not a design constraint; the invariants
+in this document are what bind, whatever the file layout.
 
 Deployed as static files to GitHub Pages from `main`
 (https://garyridgway.github.io/conspiracy/, `.nojekyll`, no CI build).
@@ -19,7 +16,7 @@ This document records the invariants that are easy to break because they are
 *not* visible from the code you happen to be editing. Read the section for the
 area you're touching before changing it.
 
-`MAP.md` is the companion to this file: it lists every `app.js` section and how
+`MAP.md` is the companion to this file: it lists every section in `src/` and how
 to grep to it. This file says *why* the code is shaped the way it is; MAP.md
 says *where* to find it.
 
@@ -50,9 +47,10 @@ says *where* to find it.
 - [View layer](#view-layer)
 - [Interaction model](#interaction-model)
   - [Accessibility: known limitations (deliberate, scoped)](#accessibility-known-limitations-deliberate-scoped)
-  - [Touch input (TOUCH GESTURES section in app.js)](#touch-input-touch-gestures-section-in-appjs)
+  - [Touch input (TOUCH GESTURES, src/interaction/touch.js)](#touch-input-touch-gestures-srcinteractiontouchjs)
 - [Offline shell (sw.js)](#offline-shell-swjs)
 - [Security boundaries](#security-boundaries)
+- [Module layout](#module-layout)
 - [Tests](#tests)
 - [Conventions](#conventions)
 - [Deferred optimizations (decisions, not backlog noise)](#deferred-optimizations-decisions-not-backlog-noise)
@@ -1248,7 +1246,7 @@ silently overwrote newer synced content with no conflict raised for it.
   in `commit({viewportOnly:true})` — it must **never** bump `version`.
   Don't assign `board.viewport` directly for a jump; that reintroduces the
   hard-cut inconsistency `resetView` once had.
-- Cross-file constant couplings: `GRID_INSET` (app.js) must equal
+- Cross-file constant couplings: `GRID_INSET` (`src/view/view.js`) must equal
   `#grid { inset: -160px }` in styles.css (the grid phase math folds it in),
   and `visibleRect()` hard-codes the bottom chrome height (52px).
 - The floating text toolbar and node picker are fixed-positioned chrome that
@@ -1343,7 +1341,7 @@ surprise:
   global "cycle every connection on the board" key. If a connection is
   wanted with no obvious owning node, select either endpoint and press E.
 
-### Touch input (TOUCH GESTURES section in app.js)
+### Touch input (TOUCH GESTURES, `src/interaction/touch.js`)
 
 - Everything is Pointer Events, so a finger drives the same handlers as the
   mouse — the touch layer only *re-maps roles*: one finger on empty canvas
@@ -1460,6 +1458,85 @@ piece of work rather than a line of JSON.
   (`https://garyridgway.github.io/*`) — the Picker validates against the
   origin, not the `/conspiracy/` path.
 
+## Module layout
+
+`index.html` loads one module, `src/main.js`. It imports `boot()` and calls
+it only once a storage probe passes (some privacy modes make touching
+localStorage throw; the probe shows a message instead of a blank page).
+The import is **static on purpose**: a dynamic `import()` can finish after
+the page's `load` event, and then a first keypress can land before any
+handler is attached — tried during the split, and it flaked a test that
+presses ⌘K straight after a reload.
+
+| Folder | Holds |
+|---|---|
+| `src/model/` | Pure logic: the board document and schema, the three-way merge, HTML/URL sanitizing, record labels |
+| `src/core/` | Storage: keys and `writeKey`, image assets, the board library, `commit()`, undo, export/import |
+| `src/sync/` | Drive transport, sync policy and the reconcile machine, other tabs, merge review, asset sync, the background tick |
+| `src/view/` | The camera, connection layer, deferred hydration, fit and fly-to |
+| `src/nodes/` | One module per node kind, plus the registry, ports, rename, connections |
+| `src/interaction/` | Selection, drag, canvas and touch gestures, keyboard, clipboard, delete, image paste |
+| `src/ui/` | Chrome: modals, menus, panels, the dock window, pin dock, rich-text toolbar, settings, help |
+
+`src/state.js`, `src/main.js` and `src/boot.js` sit at the top.
+
+**Load order is the old file order, and it is enforced by imports.** The
+modules were one 10,000-line script, and their top-level statements still
+assume it ran top to bottom: a `const` built from a constant defined
+earlier, a listener wired to an element another section created. So every
+app module's **first** import is the module before it in that order
+(`import './previous.js';   // evaluation order`). ES modules evaluate
+depth-first, and with that chain every later module is already on the
+stack when an earlier one runs, so each module evaluates only after all
+the ones before it. Rules that follow:
+
+- Keep the load-order import first. Reordering imports can change which
+  module runs first.
+- A new module joins the chain: it imports the module it follows, and the
+  module after it switches its load-order import to the new one.
+- Top-level code may use only what earlier modules define. Calling a
+  function from a later module at top level works only if that function is
+  a `function` declaration (hoisted across modules) and touches nothing the
+  later module hasn't initialized yet — the same rule the single file had.
+  Don't turn a cross-module `function` into a `const` arrow for that
+  reason.
+- Import cycles are normal here (sections call each other's functions) and
+  harmless *because* of the chain. `src/model/` is the exception: it
+  imports nothing from the app, so it stays out of the chain.
+
+Loosening the chain is possible module by module: one whose top-level code
+only declares things doesn't need to be in it. Not done yet, since it would
+need checking each module's top level, not just its imports.
+
+**Shared mutable state has one owner, `src/state.js`.** A module can read
+another module's `let` through an import but never assign it (ESLint's
+`no-import-assign`, and a `TypeError` at runtime). So a module-level
+variable that more than one module **reassigns** (`board`,
+`currentBoardId`, `dock`, `selectedConn`, the save and undo timers, …) is
+a field on the exported `state` object; one only its own module reassigns
+stays there, and Sets/Maps that are mutated but never replaced
+(`selectedNodes`, `nodeEls`) are exported from their owner. Don't name a
+local `state`: it shadows the import, and a function that does that and
+also reads `state.board` throws at runtime.
+
+**`src/model/` stays pure.** No imports from the app, no app state, nothing
+happens at import. `tests/model.spec.js` loads it in Node with no page, so
+a module that reached for `document` or `state` at import fails there
+before any assertion.
+
+**Every module must be in `sw.js`'s `SHELL`** — a missing one makes an
+offline boot fail on its import, and only offline, only once the HTTP cache
+has let the file go, which no page-load test sees. An `@offline` test
+checks the list against `src/`. The worker also fetches shell files with
+`cache: 'no-cache'`: module names aren't content-hashed and Pages lets the
+browser cache each for 10 minutes, so a plain fetch could pair a fresh
+module with a stale one from before a deploy.
+
+**Test hooks** (`window.__wb_*`) are set from the module that owns or
+imports the function — never from `src/model/`, which must stay free of
+side effects (the merge hook lives in DRIVE SYNC beside the other sync
+hooks).
+
 ## Tests
 
 `npm test` → Playwright, Chromium only, 4 workers, against
@@ -1467,7 +1544,8 @@ piece of work rather than a line of JSON.
 `tests/whiteboard.spec.js` (behavior) and `tests/usability.spec.js`
 (encodes known complaints about Miro/FigJam/etc. plus keyboard/a11y and the
 merge unit tests), plus feature suites `dock`, `pin`, `touch`, `loading`,
-`offline` and `merge-review`. Every test carries a feature-area tag (`@canvas`,
+`offline` and `merge-review`, `model` (the pure modules, in Node) and
+`docs` (generated-doc freshness, ESLint, the per-module line ceiling). Every test carries a feature-area tag (`@canvas`,
 `@connections`, …) — `npm run test:<bucket>` runs one area while iterating;
 the full suite still gates every commit. Conventions that prevent flakes:
 
@@ -1490,11 +1568,15 @@ the full suite still gates every commit. Conventions that prevent flakes:
 
 ## Conventions
 
-Comments explain *why* (constraints, rejected alternatives), section banners
-(`════`) split app.js; match them. The app currently has no frameworks,
-build step or runtime deps. That is how it was built, not a rule: a
-dependency or tool that is the better practice is fair to propose, as long
-as the app stays network-clean until the user opts into Drive. Icons are
+Comments explain *why* (constraints, rejected alternatives). Every module
+opens with a section banner (`════`), and long modules hold several; match
+them — `npm run map` builds MAP.md from them. The app currently has no
+frameworks, build step or runtime deps, and its only dev tooling is
+Playwright and ESLint. That is how it was built, not a rule: a dependency
+or tool that is the better practice is fair to propose, as long as the app
+stays network-clean until the user opts into Drive. No formatter: the code
+hand-aligns trailing comments, and a reformat would bury `git blame` (the
+one whitespace-only commit so far is in `.git-blame-ignore-revs`). Icons are
 self-hosted SVGs applied via CSS masks
 (`-webkit-` longhands, not the shorthand).
 
