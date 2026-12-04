@@ -5578,8 +5578,13 @@
   // breaking Fit, search and Tab, which hydrate first. A failed node is skipped
   // (and, already out of pendingNodes, not retried until the next full draw);
   // its record is untouched, so nothing is lost.
+  // A node this call CREATED goes again on failure: it joins the page before its
+  // body is filled, and a blank but editable copy saved its emptiness over the
+  // record on the first keystroke. A redraw that fails keeps the last good one.
   function drawNodeSafely(render, id) {
+    const existed = nodeEls.has(id);
     try { render(id); return true; } catch (err) {
+      if (!existed && nodeEls.has(id)) { nodeEls.get(id).remove(); nodeEls.delete(id); }
       console.error('Could not draw ' + id, err);
       showStorageNotice(BOARD_LOAD_FAILED, { label: 'Export', run: exportBoard });
       return false;

@@ -2157,3 +2157,25 @@ test('an off-screen card that fails to draw does not stop the rest drawing', { t
   await expect(page.locator('.node[data-id="far2"]')).toHaveCount(1);
   await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
 });
+
+// A failure AFTER the card joined the page (its body is filled last) left an
+// empty, editable card behind — and typing in it saved over the real body.
+test('a card that fails partway through drawing leaves nothing on the board', { tag: '@boards' }, async ({ page }) => {
+  await seedCards(page, {
+    a: { x: 200, y: 200, title: 'A', body: '' },
+    bad: { x: 400, y: 200, title: 'Bad', body: 'keep BOOM this' },
+  });
+  await page.addInitScript(() => {
+    const parse = DOMParser.prototype.parseFromString;
+    DOMParser.prototype.parseFromString = function (s, t) {
+      if (String(s).includes('BOOM')) throw new Error('simulated bad body');
+      return parse.call(this, s, t);
+    };
+  });
+  await page.reload();
+  await expect(page.locator('.node[data-id="a"]')).toHaveCount(1);
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
+  await expect(page.locator('.node[data-id="bad"]')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem(
+    'whiteboard:board:' + localStorage.getItem('whiteboard:current'))).cards.bad.body)).toBe('keep BOOM this');
+});
