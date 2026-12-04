@@ -7,9 +7,11 @@
 //  Maps that are mutated but never replaced are exported from their owner.
 //  The comment on each field names the section that explains it.
 // ════════════════════════════════════════════════════════
+import { blankBoard } from './model/board.js';
+
 export const state = {
   // ── DATA MODEL ──
-  board: null,              // the open board's content; set to a blank board below DATA MODEL, then at boot
+  board: blankBoard(),      // the open board's content (replaced at boot)
   currentBoardId: null,
 
   // ── PERSISTENCE ──

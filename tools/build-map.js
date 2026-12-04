@@ -27,15 +27,26 @@ const ROOT = path.join(__dirname, '..');
 const at = (f) => path.join(ROOT, f);
 const read = (f) => fs.readFileSync(at(f), 'utf8');
 
-function build() {
-  const app = read('src/app.js');
-  const secs = sections(app);
-  if (!secs.length) throw new Error('found no section banners in app.js — has the banner style changed?');
+// Every module under src/, in a stable order: by path.
+function sourceFiles(dir = 'src') {
+  return fs.readdirSync(at(dir), { withFileTypes: true })
+    .flatMap((e) => {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) return sourceFiles(rel);
+      return e.name.endsWith('.js') ? [rel] : [];
+    })
+    .sort();
+}
 
-  const problems = markerProblems(app, secs);
+function build() {
+  const files = sourceFiles().map((file) => ({ file, src: read(file) }));
+  const secs = files.flatMap((f) => sections(f.src, f.file));
+  if (!secs.length) throw new Error('found no section banners in src/ — has the banner style changed?');
+
+  const problems = markerProblems(files, secs);
   if (problems.length) {
     throw new Error(
-      'app.js section markers are ambiguous, so MAP.md could not point at them:\n' +
+      'src/ section markers are ambiguous or missing, so MAP.md could not point at them:\n' +
         problems.map((p) => `  - ${p}`).join('\n')
     );
   }
@@ -73,7 +84,7 @@ function main() {
     }
     console.error(
       `✗ stale generated docs: ${stale.map(([f]) => f).join(', ')}\n` +
-        '  app.js sections changed without the docs being rebuilt. Run:\n' +
+        '  src/ sections changed without the docs being rebuilt. Run:\n' +
         '      npm run map'
     );
     process.exit(1);

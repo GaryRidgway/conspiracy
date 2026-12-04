@@ -7,7 +7,7 @@
 //  "what a section is".
 //
 //  Nothing here is a build step for the app: the outputs are
-//  committed, and app.js is served as-is.
+//  committed, and src/ is served as-is.
 // ════════════════════════════════════════════════════════
 
 const RULE = /^\s*\/\/ ═+\s*$/;
@@ -21,11 +21,11 @@ const GENERATED = (script) =>
   `     Run \`npm run map\` after adding, removing or retitling a section;\n` +
   `     \`npm run test:docs\` fails while this file is stale. -->`;
 
-// ── app.js section banners ──────────────────────────────
+// ── section banners in src/ ─────────────────────────────
 // A banner is a ═ rule, one or more // comment lines, then a closing rule.
 // The first comment line is the title; the rest is its blurb. The title's
 // name half (before the em dash) is what MAP.md tells readers to grep.
-function sections(src) {
+function sections(src, file) {
   const lines = src.split('\n');
 
   // An unclosed banner would flip the open/closed state for the rest of the
@@ -33,7 +33,7 @@ function sections(src) {
   const rules = lines.filter((l) => RULE.test(l)).length;
   if (rules % 2 !== 0) {
     throw new Error(
-      `app.js has ${rules} banner rule lines (odd) — a section banner is missing its closing ═ rule`
+      `${file} has ${rules} banner rule lines (odd) — a section banner is missing its closing ═ rule`
     );
   }
 
@@ -42,7 +42,7 @@ function sections(src) {
   let buf = [];
   for (const line of lines) {
     if (RULE.test(line)) {
-      if (open && buf.length) out.push(toSection(buf));
+      if (open && buf.length) out.push(toSection(buf, file));
       open = !open;
       buf = [];
       continue;
@@ -54,7 +54,7 @@ function sections(src) {
   return out;
 }
 
-function toSection(buf) {
+function toSection(buf, file) {
   const title = buf[0];
   const dash = title.indexOf(' — ');
   const name = (dash === -1 ? title : title.slice(0, dash)).trim();
@@ -63,23 +63,28 @@ function toSection(buf) {
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return { name, marker: `//  ${name}`, blurb };
+  return { file, name, marker: `//  ${name}`, blurb };
 }
 
-// MAP.md points at code by grepping `//  NAME`. That contract holds only
-// while each marker resolves to exactly one line — an added `IMAGE NODES`
-// beside `IMAGE NODE` would send readers to the wrong section with no error.
-// Returns a list of human-readable problems (empty = contract intact).
-function markerProblems(src, secs) {
-  const lines = src.split('\n');
+// MAP.md points at code by grepping `//  NAME` across src/. That contract
+// holds only while each marker resolves to exactly one line in the whole
+// tree — an added `IMAGE NODES` beside `IMAGE NODE` would send readers to
+// the wrong section with no error. Every module also has to open with a
+// banner, or the map would have no row that leads to it.
+// `files` is [{ file, src }]. Returns human-readable problems (empty = intact).
+function markerProblems(files, secs) {
   const problems = [];
   const seen = new Set();
+  for (const f of files) {
+    if (!secs.some((s) => s.file === f.file)) problems.push(`${f.file} has no section banner`);
+  }
+  const all = files.flatMap((f) => f.src.split('\n'));
   for (const s of secs) {
     if (seen.has(s.name)) problems.push(`duplicate section title: "${s.name}"`);
     seen.add(s.name);
-    const hits = lines.filter((l) => l.includes(s.marker)).length;
+    const hits = all.filter((l) => l.includes(s.marker)).length;
     if (hits !== 1) {
-      problems.push(`marker "${s.marker}" matches ${hits} lines (must be exactly 1)`);
+      problems.push(`marker "${s.marker}" matches ${hits} lines in src/ (must be exactly 1)`);
     }
   }
   return [...new Set(problems)]; // a repeated title reports the same marker twice
@@ -108,25 +113,33 @@ function gist(blurb) {
 // storing them would churn this file in nearly every commit and be stale in
 // between. A grep marker changes only when a section really changes.
 function renderMap(secs) {
-  const rows = secs.map((s) => `| \`${s.marker}\` | ${gist(s.blurb).replace(/\|/g, '\\|')} |`);
+  let last = null;
+  const rows = secs.map((s) => {
+    const file = s.file === last ? '' : `\`${s.file}\``;
+    last = s.file;
+    return `| ${file} | \`${s.marker}\` | ${gist(s.blurb).replace(/\|/g, '\\|')} |`;
+  });
+  const nFiles = new Set(secs.map((s) => s.file)).size;
   return [
     GENERATED('build-map.js'),
     '',
-    '# Map of `src/app.js`',
+    '# Map of `src/`',
     '',
-    '`src/app.js` is one module split by section banners. Rather than reading it end',
-    'to end, jump to a section by grepping its marker — each one matches exactly',
-    'one line, and `npm run test:docs` fails if that ever stops being true:',
+    'The app is native ES modules under `src/`, each opening with a section',
+    'banner. Rather than reading files end to end, jump to a section by',
+    'grepping its marker — each one matches exactly one line in the tree, and',
+    '`npm run test:docs` fails if that ever stops being true:',
     '',
     '```sh',
-    "grep -n '//  PORTS' src/app.js",
+    "grep -rn '//  PORTS' src",
     '```',
     '',
-    `Sections in file order (${secs.length} total). See ARCHITECTURE.md for the`,
-    'invariants behind them — this file only says *where* things are.',
+    `${secs.length} sections in ${nFiles} files, by path and then in file order. See`,
+    'ARCHITECTURE.md for the invariants behind them — this file only says',
+    '*where* things are.',
     '',
-    '| Grep for | What the section covers |',
-    '| --- | --- |',
+    '| File | Grep for | What the section covers |',
+    '| --- | --- | --- |',
     ...rows,
     '',
   ].join('\n');

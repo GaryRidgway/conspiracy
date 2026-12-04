@@ -1,3 +1,14 @@
+import {
+  blankBoard, BOARD_COLLECTIONS, contentForStore, isPlainBoardObject,
+  newBoardId, normalizeBoard, safeParse, SCHEMA_VERSION, schemaBlocked,
+  schemaTooNew,
+} from './model/board.js';
+import { CARD_KIND_LABEL, labelFor, recordTitle } from './model/labels.js';
+import { mergeBoards, valueEqual } from './model/merge.js';
+import {
+  deepLinkNodeId, inertHtml, normalizeUrl, pagePath, safeDecode, safeNavUrl,
+  sanitizeHtml,
+} from './model/sanitize.js';
 import { state } from './state.js';
 
 // ════════════════════════════════════════════════════════
@@ -6,7 +17,6 @@ import { state } from './state.js';
 //  positions in world coordinates. Synced to Drive as JSON.
 // ════════════════════════════════════════════════════════
 const STORAGE_KEY = 'whiteboard';
-const SCHEMA_VERSION = 1;
 const MIN_ZOOM = 0.1;   // 10% overview
 const MAX_ZOOM = 4;     // 400% detail (past this, DOM text blurs)
 const ZOOM_SPEED = 0.0035; // wheel/pinch → zoom sensitivity (higher = faster)
@@ -23,166 +33,6 @@ const IFRAME_LOGICAL_WIDTH = 1440;
 const FRAME_MIN_LOAD_PX = 120;      // skip loading if narrower than this on screen
 const FRAME_PREFETCH_MARGIN = 1;    // idle-prefetch ring: within one viewport of every edge
 
-function blankBoard() {
-  return {
-    schema: SCHEMA_VERSION,
-    version: 0,                       // bumped on every commit — the sync watermark
-    viewport: { x: 0, y: 0, zoom: 1 },// world-space offset + scale
-    cards: {},                        // { id: { x, y, title, body } }
-    iframes: {},                      // { id: { x, y, w, h, src } }
-    connections: {}                   // { id: { from, to } } — from/to are any node id
-  };
-}
-
-// The document's own top-level names. Anything else up there is a field this
-// build has never heard of — mergeBoards carries it through rather than
-// rebuilding the document without it, and `schema` is how a future build says
-// the fields we DO know have changed meaning. See "Forward compatibility".
-const BOARD_COLLECTIONS = ['cards', 'iframes', 'connections'];
-const BOARD_FIELDS = new Set(['schema', 'version', 'viewport', ...BOARD_COLLECTIONS]);
-// A board written by a NEWER deploy. Additive change is safe on its own (the
-// unknown fields ride through untouched), but a schema bump is the signal that
-// a field we already read now means something else — and no amount of
-// preservation survives being misread. Builds that see this stop touching the
-// board instead of syncing a wrong interpretation of it back over the original.
-const schemaTooNew = (content) => Number(content && content.schema) > SCHEMA_VERSION;
-
-state.board = blankBoard();   // the open board's content (set at boot)
-
-// ════════════════════════════════════════════════════════
-//  THREE-WAY MERGE — reconcile a Drive board without clobbering
-//  changes the other side made. Given the common ancestor (the
-//  last-synced "base"), we know what each side actually edited, so
-//  non-overlapping edits both survive; only the SAME field of the
-//  SAME node edited on both sides is a true conflict (local wins).
-// ════════════════════════════════════════════════════════
-// Records are MOSTLY primitives, but some fields nest one object deep
-// (a button's action: { type, target }), and the three sides come from
-// different JSON parses — so equality must be by VALUE, recursively.
-// Strict === here would flag every button as "edited on both sides".
-function valueEqual(a, b) {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const ka = Object.keys(a), kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  return ka.every((k) => valueEqual(a[k], b[k]));
-}
-// Merge one record (node/connection) edited on both sides, field by field.
-// Returns [mergedRecord, hadFieldConflict].
-function mergeRecord(base, local, remote) {
-  base = base || {};
-  const merged = Object.create(null);   // a "__proto__" field must stay a field (see mergeCollection)
-  let conflict = false;
-  const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
-  for (const k of keys) {
-    const bv = base[k], lv = local[k], rv = remote[k];
-    const lChanged = !valueEqual(lv, bv), rChanged = !valueEqual(rv, bv);
-    let v;
-    if (lChanged && rChanged && !valueEqual(lv, rv)) { v = lv; conflict = true; }  // true tie → local wins
-    else if (lChanged) v = lv;
-    else if (rChanged) v = rv;
-    else v = lv !== undefined ? lv : rv;
-    // a side deleting a field yields undefined — leave the key out entirely
-    // (a present-but-undefined key would break value equality on later merges)
-    if (v !== undefined) merged[k] = v;
-  }
-  return [merged, conflict];
-}
-// Docked buttons store x/y DERIVED from their root (ARCHITECTURE.md → Docked
-// buttons). True when `kept` differs from `base` only in those fields.
-const DOCKED_DERIVED = ['x', 'y'];
-function onlyDerivedChanged(base, kept) {
-  if (!base || !kept || !base.attachedTo || !kept.attachedTo) return false;
-  const strip = (r) => { const o = { ...r }; for (const k of DOCKED_DERIVED) delete o[k]; return o; };
-  return valueEqual(strip(base), strip(kept));
-}
-// Merge one keyed collection (cards | iframes | connections).
-// Each conflict carries `alt` — the record as it would read with the OTHER
-// side winning (undefined = the alternative is the delete) — so the merge
-// review panel can flip a record after the fact instead of the losing
-// version being discarded here. keptSide names whose edit survived.
-function mergeCollection(base, local, remote) {
-  // Null prototype: JSON.parse gives a record keyed "__proto__" an own key,
-  // but ASSIGNING that key on a plain {} sets the prototype instead — the
-  // record vanished from the merge and `out` inherited its fields. Board
-  // content is untrusted input (imports, shared boards).
-  const out = Object.create(null);
-  const conflicts = [];
-  const ids = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
-  for (const id of ids) {
-    const b = base[id], l = local[id], r = remote[id];
-    const lChanged = !valueEqual(b, l);   // includes add (b undefined) and delete (l undefined)
-    const rChanged = !valueEqual(b, r);
-    if (!lChanged && !rChanged) { if (l !== undefined) out[id] = l; continue; }   // untouched
-    if (lChanged && !rChanged)  { if (l !== undefined) out[id] = l; continue; }   // only this side (edit/add/delete)
-    if (!lChanged && rChanged)  { if (r !== undefined) out[id] = r; continue; }   // only the other side
-    // both sides changed this id:
-    if (l === undefined && r === undefined) continue;                 // both deleted → gone
-    if (l === undefined || r === undefined) {                         // delete vs edit → keep the edit
-      // …unless the "edit" is only a docked button's derived x/y, which
-      // layoutAttachments rewrites whenever its root moves or grows. That's
-      // nobody's edit, and keeping it resurrected the deleted button behind a
-      // conflict notice the user never caused.
-      if (onlyDerivedChanged(b, l || r)) continue;
-      out[id] = l || r;
-      conflicts.push({ id, alt: undefined, keptSide: l === undefined ? 'remote' : 'local' });
-      continue;
-    }
-    const [merged, hadConflict] = mergeRecord(b, l, r);
-    out[id] = merged;
-    // swapping the sides makes mergeRecord resolve every tie the other way
-    if (hadConflict) conflicts.push({ id, alt: mergeRecord(b, r, l)[0], keptSide: 'local' });
-  }
-  return { out, conflicts };
-}
-// Three-way merge of whole boards. Keeps THIS device's viewport, bumps
-// version. Returns { merged, conflicts }.
-function mergeBoards(base, local, remote) {
-  base = base || blankBoard();
-  const conflictItems = [];
-  const merged = {
-    // the NEWER side's: labelling newer content with the older schema hides
-    // it from every schemaTooNew guard, and an old build then syncs its misreading
-    schema: Math.max(Number(local.schema) || 0, Number(remote.schema) || 0) || SCHEMA_VERSION,
-    version: Math.max(local.version || 0, remote.version || 0) + 1,
-    viewport: local.viewport || remote.viewport || { x: 0, y: 0, zoom: 1 },
-  };
-  for (const coll of BOARD_COLLECTIONS) {
-    const res = mergeCollection(base[coll] || {}, local[coll] || {}, remote[coll] || {});
-    merged[coll] = res.out;
-    for (const c of res.conflicts) conflictItems.push({ coll, id: c.id, alt: c.alt, keptSide: c.keptSide });
-  }
-  // Everything ELSE at the top level came from a build that knows something we
-  // don't — Pages ships continuously, so "the other device is a version ahead"
-  // is the normal case, not the exotic one. Rebuilding the document from the
-  // fixed list above would silently delete that work, and the victim is always
-  // whoever upgraded FIRST. Carry it through instead, at whole-value
-  // granularity (local wins a true tie): we can't merge inside a shape we
-  // can't read, and coarse is recoverable where a drop is not. The build that
-  // understands the field merges it properly; this path only has to not
-  // destroy it. mergeRecord is exactly the field-wise three-way we want, so
-  // hand it the unknown keys and nothing else.
-  const unknownOf = (b) => {
-    const o = Object.create(null);
-    for (const k of Object.keys(b || {})) if (!BOARD_FIELDS.has(k)) o[k] = b[k];
-    return o;
-  };
-  Object.assign(merged, mergeRecord(unknownOf(base), unknownOf(local), unknownOf(remote))[0]);
-  const normalized = normalizeBoard(merged);
-  // label each conflicted item from the merged content, for the notice — the
-  // same name the rest of the app uses (most cards have no title, and a notice
-  // naming "Untitled card" twice says nothing about which cards they were)
-  for (const it of conflictItems) {
-    const n = normalized[it.coll][it.id];
-    it.label = it.coll === 'connections' ? 'a connection'
-      : !n ? (it.coll === 'iframes' ? 'Embed' : 'Untitled card')
-      : recordTitle(it.coll === 'iframes' ? 'iframe' : 'card', n);
-  }
-  return { merged: normalized, conflicts: conflictItems.length, conflictItems };
-}
-// Test hook (pure function; no side effects) so the merge logic can be
-// exercised without the live Drive/OAuth flow.
-window.__wb_mergeBoards = mergeBoards;
 
 // ════════════════════════════════════════════════════════
 //  PERSISTENCE — a local library of boards (device-backed for
@@ -926,24 +776,6 @@ const DRIVE = (() => {
 // asset-sync paths without OAuth or a network. Never read by the app itself.
 window.__wb_drive = DRIVE;
 
-function isPlainBoardObject(d) {
-  return !!d && typeof d === 'object' && !Array.isArray(d);
-}
-
-// Shallow-merge arbitrary data onto a blank board so missing/future fields
-// stay valid. Shared by content load and JSON import.
-function normalizeBoard(data) {
-  return Object.assign(blankBoard(), data, {
-    viewport: Object.assign({ x: 0, y: 0, zoom: 1 }, data && data.viewport),
-    cards: (data && data.cards) || {},
-    iframes: (data && data.iframes) || {},
-    connections: (data && data.connections) || {}
-  });
-}
-
-function newBoardId() {
-  return 'b_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-}
 function loadLibrary() {
   try { const a = JSON.parse(localStorage.getItem(LIB_KEY)); return Array.isArray(a) ? a : []; }
   catch { return []; }
@@ -979,7 +811,6 @@ function setRemoteSchema(id, schema) {
   if (want === undefined) delete e.remoteSchema; else e.remoteSchema = want;
   saveLibrary(lib);
 }
-const schemaBlocked = (entry) => Number(entry && entry.remoteSchema) > SCHEMA_VERSION;
 const SCHEMA_BLOCK_TEXT = 'Drive: app out of date — reload';
 
 function loadBoardContent(id) {
@@ -1033,11 +864,6 @@ function downloadText(text, name) {
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(url);
 }
-// Viewport (pan/zoom) is a per-DEVICE view preference, NOT board content: it's
-// stored under its own local key, never written to Drive, and never bumps the
-// content version. This stops pans/zooms from churning the sync (and from
-// yanking one device's view to another's when a remote change is pulled).
-const contentForStore = (b) => { const { viewport, ...rest } = b; return rest; };
 const viewportKey = (id) => 'whiteboard:viewport:' + id;
 // The whole per-device view record for a board — pan/zoom AND the dock chrome
 // hanging off it. One reader, because everything that writes this key writes
@@ -1271,11 +1097,6 @@ function adoptOrphanBoards(lib) {
   }
   return found.length > 0;
 }
-function safeParse(s) { try { return JSON.parse(s); } catch { return {}; } }
-// A malformed %-escape ("#node=%E0") makes decodeURIComponent throw; hashes
-// and pasted links are user input, so a bad one must read as "no id", not
-// abort boot or a half-rendered picker.
-function safeDecode(s) { try { return decodeURIComponent(s); } catch { return null; } }
 
 function pickInitialBoardId(lib) {
   const m = location.hash.match(/[#&]board=([^&]+)/);
@@ -4494,11 +4315,6 @@ const nudgeFrameZoom = (id, dir) =>
 // set by target percentage rather than logical width — for the editable field
 const setFrameZoomPct = (id, pct) => setFrameZoom(id, IFRAME_LOGICAL_WIDTH * 100 / Math.max(1, Math.round(pct)));
 
-function labelFor(src) {
-  try { return new URL(src).hostname.replace(/^www\./, ''); }
-  catch { return src || 'frame'; }
-}
-
 function wireIframe(id, el) {
   const header = el.querySelector('.iframe-header');
   const toggle = el.querySelector('.iframe-toggle');
@@ -4662,25 +4478,6 @@ function makeResizable(id, el, handle) {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
   });
-}
-
-function normalizeUrl(input) {
-  const s = (input || '').trim();
-  if (!s) return null;
-  return /^https?:\/\//i.test(s) ? s : 'https://' + s;
-}
-// Only http(s) may reach an <iframe src> or window.open(). Board content is
-// untrusted input — a shared Drive board or imported JSON can carry any
-// string — and an iframe with a `javascript:` src executes IN THIS PAGE's
-// origin (no sandbox), which would be stored XSS with access to every board
-// in localStorage and the Drive token in sessionStorage. `data:` embeds get
-// an opaque origin (can't touch us) but can host phishing, so block them too.
-// Returns the URL if safe, else '' — callers treat '' as "don't navigate".
-function safeNavUrl(u) {
-  // Records come from imports and shared boards unvalidated; a non-string
-  // src threw here mid-render and aborted the rest of boot.
-  if (typeof u !== 'string') return '';
-  return /^https?:\/\//i.test(u.trim()) ? u : '';
 }
 
 function createIframe(worldX, worldY, src, opts) {   // opts: see createCard
@@ -6541,33 +6338,8 @@ function frameNode(id) {
     zoom);
 }
 
-// ── Linking to nodes ──
-// Copy a #node=<id> deep link to the clipboard; opening that link frames
-// the node (see focusFromHash). Inline links inside cards are a future,
-// WYSIWYG-dependent enhancement; this is the navigation primitive.
-// `/app/` and `/app/index.html` serve the same page: one spelling for links
-// we write, and either accepted in links we read.
-const pagePath = (p) => p.replace(/\/index\.html$/i, '/');
 function nodeLink(id) {
   return location.origin + pagePath(location.pathname) + '#node=' + encodeURIComponent(id);
-}
-// A Copy-ID link names a board item, not a web page. Everywhere a URL is
-// accepted (card links, button links), "#node=<id>" — bare or inside the
-// full deep link — should navigate on THIS board, not open a new tab.
-// A bare `#node=` fragment, or a full URL to THIS app (what Copy-ID writes).
-// Any other site's URL is a web link even if its fragment happens to say
-// node= — read as a deep link, it showed as a deleted item and never opened.
-function deepLinkNodeId(str) {
-  const s = String(str || '').trim();
-  const m = s.match(/#node=([^\s&]+)/);
-  if (!m) return null;
-  const base = s.slice(0, m.index);
-  if (base) {
-    let u;
-    try { u = new URL(base, location.href); } catch { return null; }
-    if (u.origin !== location.origin || pagePath(u.pathname) !== pagePath(location.pathname)) return null;
-  }
-  return safeDecode(m[1]);
 }
 function copyNodeLink(id, btn) {
   const flash = () => {
@@ -7556,90 +7328,6 @@ window.addEventListener('blur', () => document.body.classList.remove('zoom-modif
 //  RICH TEXT — card bodies are sanitized HTML, edited with a
 //  mini toolbar (bold / italic / list) and inline node links.
 // ════════════════════════════════════════════════════════
-// Tables aren't offered by the toolbar, but pasted ones (GitHub, docs)
-// keep their structure rather than collapsing to a run of text.
-const ALLOWED_TAGS = new Set(['B', 'I', 'EM', 'STRONG', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P', 'SPAN', 'A', 'IMG',
-  'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'CAPTION']);
-
-// Parse UNTRUSTED markup where nothing in it can act. An element made with
-// document.createElement belongs to the live page even while detached: give
-// it `<img src=x onerror=…>` via innerHTML and the image starts loading and
-// the handler RUNS in our origin — before any sanitizer reads a node. A
-// DOMParser document has no browsing context, so nothing loads, fetches or
-// executes there. Every parse of stored/imported/merged HTML that hasn't been
-// through sanitizeHtml() yet must come through here (sanitizeHtml included).
-function inertHtml(html) {
-  return new DOMParser().parseFromString(String(html || ''), 'text/html').body;
-}
-
-function sanitizeHtml(html) {
-  const src = inertHtml(html);
-  const out = document.createElement('div');
-  const copy = (from, to) => {
-    from.childNodes.forEach((n) => {
-      if (n.nodeType === 3) {
-        to.appendChild(document.createTextNode(n.nodeValue));
-      } else if (n.nodeType === 1 && ALLOWED_TAGS.has(n.tagName)) {
-        // Images: an asset reference, or an embedded data URI. A remote src
-        // would leak views (and break offline), so anything else is dropped.
-        //
-        // The blob: URL that hydrateAssets() puts on a live image is dropped
-        // right here on its way back into a record — which is what lets the
-        // src whitelist stay data:-only even though rendered images now carry
-        // a blob src. Nothing but data: ever earns its way into stored HTML.
-        if (n.tagName === 'IMG') {
-          const asset = n.getAttribute('data-asset') || '';
-          const src = n.getAttribute('src') || '';
-          const img = document.createElement('img');
-          if (/^a_[a-z0-9]{4,64}$/.test(asset)) img.setAttribute('data-asset', asset);
-          else if (/^data:image\//.test(src)) img.setAttribute('src', src);   // legacy inline, or pasted HTML
-          else return;
-          // Intrinsic size, so an image that hasn't resolved yet (or whose
-          // bytes are on another device) holds its box instead of collapsing.
-          for (const attr of ['width', 'height']) {
-            const v = n.getAttribute(attr);
-            if (v && /^\d{1,5}$/.test(v)) img.setAttribute(attr, v);
-          }
-          to.appendChild(img);
-          return;
-        }
-        const el = document.createElement(n.tagName.toLowerCase());
-        // Cell spans are structure, not styling — without them a spanned
-        // table re-flows into the wrong columns.
-        if (n.tagName === 'TD' || n.tagName === 'TH') {
-          for (const attr of ['colspan', 'rowspan']) {
-            const v = n.getAttribute(attr);
-            if (v && /^\d+$/.test(v)) el.setAttribute(attr, v);
-          }
-        }
-        if (n.tagName === 'A') {
-          const href = n.getAttribute('href') || '';
-          // A chip is a `#node=` href, full stop — the form insertLink writes.
-          // Trusting the class let shared content dress an outside URL as a
-          // board chip, and copying data-node let the chip and its href name
-          // different items; both now derive from the href.
-          const chipId = /^#node=/.test(href) && n.classList.contains('node-link')
-            ? deepLinkNodeId(href) : null;
-          if (/^#node=/.test(href) || /^https?:\/\//i.test(href)) el.setAttribute('href', href);
-          if (chipId) {
-            el.className = 'node-link';
-            el.setAttribute('data-node', chipId);
-            el.setAttribute('contenteditable', 'false');
-          } else if (/^https?:\/\//i.test(href)) {
-            el.setAttribute('target', '_blank');
-            el.setAttribute('rel', 'noopener noreferrer');
-          }
-        }
-        copy(n, el);
-        to.appendChild(el);
-      } else if (n.nodeType === 1 && !/^(SCRIPT|STYLE)$/.test(n.tagName)) {
-        copy(n, to);     // drop the tag, keep its sanitized children
-      }
-    });
-  };
-  copy(src, out);
-  return out.innerHTML;
-}
 
 // The other half of the sanitizer's image contract: a stored `<img
 // data-asset>` has no src, so give it one from the asset store. Idempotent —
@@ -7746,33 +7434,10 @@ function saveCardBody(id, bodyEl) {
   commit({ coalesce: true, affects: { ids: [id], color: false } });
 }
 
-// A card's label: its title, else a short snippet of its body text.
-function cardSnippet(data) {
-  if (data.title && data.title.trim()) return data.title.trim();
-  const tmp = document.createElement('div');
-  tmp.innerHTML = sanitizeHtml(data.body || '');
-  const t = (tmp.textContent || '').trim().replace(/\s+/g, ' ');
-  if (t) return t.slice(0, 40);
-  return tmp.querySelector('img') ? '(image)' : '(untitled)';
-}
 function nodeTitle(id) {
   const n = getNode(id);
   return n ? recordTitle(n.type, n.data) : 'node';
 }
-// The same name from a bare record — the merge labels records that may not
-// be on the live board.
-function recordTitle(type, d) {
-  if (type === 'card') {
-    if (d.kind === 'button') return d.title || 'Button';
-    if (d.kind === 'frame') return d.title || 'Frame';
-    if (d.kind === 'image') return d.title || '(image)';
-    return cardSnippet(d);
-  }
-  return d.title || labelFor(d.src);
-}
-// One label per kind, shared by the node picker, ⌘K, and the context menu's
-// Delete item — a new kind that forgets one of those reads as a bug.
-const CARD_KIND_LABEL = { button: 'Button', frame: 'Frame', image: 'Image' };
 function nodeKind(id) {
   const n = getNode(id);
   if (!n) return '';
@@ -8821,6 +8486,9 @@ function applyPulledBoard(id, content, driveVersion) {
   }
 }
 window.__wb_applyPulledBoard = applyPulledBoard;
+// Test hook (pure function; no side effects) so the merge logic can be
+// exercised without the live Drive/OAuth flow.
+window.__wb_mergeBoards = mergeBoards;
 
 // Non-blocking notice shown after a background merge that had true conflicts
 // (same field edited on both devices → this device's version was kept). Names

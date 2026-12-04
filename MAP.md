@@ -2,58 +2,65 @@
      Run `npm run map` after adding, removing or retitling a section;
      `npm run test:docs` fails while this file is stale. -->
 
-# Map of `src/app.js`
+# Map of `src/`
 
-`src/app.js` is one module split by section banners. Rather than reading it end
-to end, jump to a section by grepping its marker — each one matches exactly
-one line, and `npm run test:docs` fails if that ever stops being true:
+The app is native ES modules under `src/`, each opening with a section
+banner. Rather than reading files end to end, jump to a section by
+grepping its marker — each one matches exactly one line in the tree, and
+`npm run test:docs` fails if that ever stops being true:
 
 ```sh
-grep -n '//  PORTS' src/app.js
+grep -rn '//  PORTS' src
 ```
 
-Sections in file order (40 total). See ARCHITECTURE.md for the
-invariants behind them — this file only says *where* things are.
+45 sections in 7 files, by path and then in file order. See
+ARCHITECTURE.md for the invariants behind them — this file only says
+*where* things are.
 
-| Grep for | What the section covers |
-| --- | --- |
-| `//  DATA MODEL` | One board document. Keyed MAPS for every collection; positions in world coordinates. |
-| `//  THREE-WAY MERGE` | reconcile a Drive board without clobbering changes the other side made. Given the common ancestor (the last-synced "base"), we know what each side actually edited, so non-overlapping edits both survive; only the SAME field of the SAME node… |
-| `//  PERSISTENCE` | a local library of boards (device-backed for now; Drive boards slot in later). Each board's content lives under its own key; the library lists them. |
-| `//  IMAGE ASSETS` | a pasted image's bytes live in IndexedDB as a Blob, NOT as a data URI inside the board JSON. |
-| `//  GOOGLE DRIVE` | opt-in per board. Auth is the Google Identity Services token flow (drive.file scope). |
-| `//  UNDO / REDO` | content snapshots (cards/iframes/connections). Viewport changes aren't tracked; text edits coalesce. |
-| `//  VIEW LAYER` | one CSS transform on #world is the camera, and toWorld() is its only inverse. Nearly every choice here is repaint cost: the grid moves by transform rather than background-position, and #world is promoted to a GPU layer only while panning —… |
-| `//  SVG CONNECTION LAYER` | lives inside #world, so arrows pan/zoom with the transform; we only redraw on node move. |
-| `//  NODE REGISTRY` | cards and iframes share one element map |
-| `//  SELECTION` | a set of nodes, or a single connection |
-| `//  SHARED DRAG` | move any node by a handle |
-| `//  PORTS` | hover a node to reveal handles; drag one to a target node to create a connection (Miro / FigJam model) |
-| `//  INLINE RENAME` | shared by card titles and iframe titles: double-click to edit, drag otherwise, commit on blur/Enter. |
-| `//  CARD NODE` | the per-node presentation every kind shares: the colour accent and the explicit z stamp. |
-| `//  COLOR FILTER` | a legend of the colors in use; clicking a dot spotlights those items and dims the rest. |
-| `//  BUTTON NODE` | a pill that navigates on click: fly to a board item, or open a URL in a new tab. |
-| `//  DOCKED BUTTONS` | a button dropped on a card's bottom edge becomes a full-width tab in a tray (up to 3); dropped just right of a frame's title tab (or of another button) it joins a horizontal row. |
-| `//  PIN DOCK` | nodes pinned to the chrome beside the tool palette, so they ride the viewport (quick-nav buttons). |
-| `//  DOCKED SIDE WINDOW` | a frame's region, or a single card or embed, can dock to the side as a SECOND WINDOW into the same world (#dock-panel). |
-| `//  FRAME NODE` | a named region of the board (Miro-style frame): sits behind everything, its interior is click-through, and only the title tab and resize handle are interactive. |
-| `//  IMAGE NODE` | a picture as a node in its own right, rather than a card that happens to contain one. |
-| `//  IFRAME NODE` | an embedded page as a node. `interact` mode is runtime only and never stored: while it is on the iframe swallows pointer input, so every canvas gesture calls exitInteract() and the user can never be trapped with frames eating the mouse. |
-| `//  CONNECTIONS` | bezier arrows, dynamically anchored |
-| `//  DELETE (any node)` | also removes attached connections |
-| `//  IMAGE PASTE` | a screenshot pasted on the canvas becomes a card holding the image; pasted while editing a card it lands inline at the caret. |
-| `//  DEFERRED NODE HYDRATION` | first paint renders only what the user can(ish) see; the rest of the board materializes in idle chunks, nearest first. |
-| `//  CANVAS PAN / BOX-SELECT / WHEEL / DOUBLE-CLICK` | pan by Space+drag, middle-drag or wheel; left-drag on empty canvas box-selects. A pan commits with {viewportOnly:true} so the view never bumps `version`, and every helper takes a `ctx` because the docked frame window reuses all of them… |
-| `//  TOUCH GESTURES` | one finger pans the canvas or drags a node (through the pointer handlers above); two fingers pinch-zoom/pan anywhere; long-press stands in for right-click, and on empty canvas it arms the marquee. |
-| `//  RIGHT-CLICK CONTEXT MENU` | one menu built from an items array, so every node kind gets the same keyboard and screen-reader behaviour for free: role=menu, arrow-key navigation, and focus moved to the first item only when the menu was opened from the keyboard. |
-| `//  FIT TO CONTENT` | zoom-out-only framing of all nodes (interactive zoom-in is a 90% feature) |
-| `//  ADD TOOLS` | one registry behind every "add a node" entry point: the palette buttons AND the canvas context menu are both generated from it, so a new node kind cannot appear in one and silently miss the other. |
-| `//  LISTBOX NAV` | shared by the three type-ahead popups below (button-link modal, node-picker, ⌘K jump): arrow keys move a `.sel` highlight between item buttons, but a class alone is silent to a screen reader — role=listbox/option + aria-activedescendant… |
-| `//  KEYBOARD` | one document-level keydown handler, and its ORDER is the design: Escape closes an open modal before anything else sees the key, an in-flight keyboard connection owns Tab/arrows/Enter next, and only then do canvas shortcuts run. |
-| `//  RICH TEXT` | card bodies are sanitized HTML, edited with a mini toolbar (bold / italic / list) and inline node links. |
-| `//  QUICK JUMP (⌘K)` | search every card/frame by its visible text and fly the viewport to the pick. Arrow keys move the highlight, Enter jumps. |
-| `//  SETTINGS` | the cog (top right). Per-device preferences: stored under their own local key, never synced or merged. |
-| `//  HELP` | the ? button (top right) and its shortcuts panel. Replaces the old always-on hint strip: complete reference on demand instead of a partial one permanently on screen. |
-| `//  DRIVE SYNC` | the POLICY half of Drive: which way content should move and when. The GOOGLE DRIVE section far above is the other half — auth and raw HTTP — and knows nothing about boards. |
-| `//  BOARD LIBRARY` | picker dropdown, switch / new / rename / remove. The chrome elements it drives are declared at the top of DRIVE SYNC above, because the board menu and the Drive bar share one dropdown. |
-| `//  BOOT` | the one strictly ordered sequence in the file, and the order is load-bearing: dock chrome restores before first render, the undo baseline is taken after it (so boot is never an undoable edit), the asset GC runs before the pressure check so… |
+| File | Grep for | What the section covers |
+| --- | --- | --- |
+| `src/app.js` | `//  DATA MODEL` | One board document. Keyed MAPS for every collection; positions in world coordinates. |
+|  | `//  PERSISTENCE` | a local library of boards (device-backed for now; Drive boards slot in later). Each board's content lives under its own key; the library lists them. |
+|  | `//  IMAGE ASSETS` | a pasted image's bytes live in IndexedDB as a Blob, NOT as a data URI inside the board JSON. |
+|  | `//  GOOGLE DRIVE` | opt-in per board. Auth is the Google Identity Services token flow (drive.file scope). |
+|  | `//  UNDO / REDO` | content snapshots (cards/iframes/connections). Viewport changes aren't tracked; text edits coalesce. |
+|  | `//  VIEW LAYER` | one CSS transform on #world is the camera, and toWorld() is its only inverse. Nearly every choice here is repaint cost: the grid moves by transform rather than background-position, and #world is promoted to a GPU layer only while panning —… |
+|  | `//  SVG CONNECTION LAYER` | lives inside #world, so arrows pan/zoom with the transform; we only redraw on node move. |
+|  | `//  NODE REGISTRY` | cards and iframes share one element map |
+|  | `//  SELECTION` | a set of nodes, or a single connection |
+|  | `//  SHARED DRAG` | move any node by a handle |
+|  | `//  PORTS` | hover a node to reveal handles; drag one to a target node to create a connection (Miro / FigJam model) |
+|  | `//  INLINE RENAME` | shared by card titles and iframe titles: double-click to edit, drag otherwise, commit on blur/Enter. |
+|  | `//  CARD NODE` | the per-node presentation every kind shares: the colour accent and the explicit z stamp. |
+|  | `//  COLOR FILTER` | a legend of the colors in use; clicking a dot spotlights those items and dims the rest. |
+|  | `//  BUTTON NODE` | a pill that navigates on click: fly to a board item, or open a URL in a new tab. |
+|  | `//  DOCKED BUTTONS` | a button dropped on a card's bottom edge becomes a full-width tab in a tray (up to 3); dropped just right of a frame's title tab (or of another button) it joins a horizontal row. |
+|  | `//  PIN DOCK` | nodes pinned to the chrome beside the tool palette, so they ride the viewport (quick-nav buttons). |
+|  | `//  DOCKED SIDE WINDOW` | a frame's region, or a single card or embed, can dock to the side as a SECOND WINDOW into the same world (#dock-panel). |
+|  | `//  FRAME NODE` | a named region of the board (Miro-style frame): sits behind everything, its interior is click-through, and only the title tab and resize handle are interactive. |
+|  | `//  IMAGE NODE` | a picture as a node in its own right, rather than a card that happens to contain one. |
+|  | `//  IFRAME NODE` | an embedded page as a node. `interact` mode is runtime only and never stored: while it is on the iframe swallows pointer input, so every canvas gesture calls exitInteract() and the user can never be trapped with frames eating the mouse. |
+|  | `//  CONNECTIONS` | bezier arrows, dynamically anchored |
+|  | `//  DELETE (any node)` | also removes attached connections |
+|  | `//  IMAGE PASTE` | a screenshot pasted on the canvas becomes a card holding the image; pasted while editing a card it lands inline at the caret. |
+|  | `//  DEFERRED NODE HYDRATION` | first paint renders only what the user can(ish) see; the rest of the board materializes in idle chunks, nearest first. |
+|  | `//  CANVAS PAN / BOX-SELECT / WHEEL / DOUBLE-CLICK` | pan by Space+drag, middle-drag or wheel; left-drag on empty canvas box-selects. A pan commits with {viewportOnly:true} so the view never bumps `version`, and every helper takes a `ctx` because the docked frame window reuses all of them… |
+|  | `//  TOUCH GESTURES` | one finger pans the canvas or drags a node (through the pointer handlers above); two fingers pinch-zoom/pan anywhere; long-press stands in for right-click, and on empty canvas it arms the marquee. |
+|  | `//  RIGHT-CLICK CONTEXT MENU` | one menu built from an items array, so every node kind gets the same keyboard and screen-reader behaviour for free: role=menu, arrow-key navigation, and focus moved to the first item only when the menu was opened from the keyboard. |
+|  | `//  FIT TO CONTENT` | zoom-out-only framing of all nodes (interactive zoom-in is a 90% feature) |
+|  | `//  ADD TOOLS` | one registry behind every "add a node" entry point: the palette buttons AND the canvas context menu are both generated from it, so a new node kind cannot appear in one and silently miss the other. |
+|  | `//  LISTBOX NAV` | shared by the three type-ahead popups below (button-link modal, node-picker, ⌘K jump): arrow keys move a `.sel` highlight between item buttons, but a class alone is silent to a screen reader — role=listbox/option + aria-activedescendant… |
+|  | `//  KEYBOARD` | one document-level keydown handler, and its ORDER is the design: Escape closes an open modal before anything else sees the key, an in-flight keyboard connection owns Tab/arrows/Enter next, and only then do canvas shortcuts run. |
+|  | `//  RICH TEXT` | card bodies are sanitized HTML, edited with a mini toolbar (bold / italic / list) and inline node links. |
+|  | `//  QUICK JUMP (⌘K)` | search every card/frame by its visible text and fly the viewport to the pick. Arrow keys move the highlight, Enter jumps. |
+|  | `//  SETTINGS` | the cog (top right). Per-device preferences: stored under their own local key, never synced or merged. |
+|  | `//  HELP` | the ? button (top right) and its shortcuts panel. Replaces the old always-on hint strip: complete reference on demand instead of a partial one permanently on screen. |
+|  | `//  DRIVE SYNC` | the POLICY half of Drive: which way content should move and when. The GOOGLE DRIVE section far above is the other half — auth and raw HTTP — and knows nothing about boards. |
+|  | `//  BOARD LIBRARY` | picker dropdown, switch / new / rename / remove. The chrome elements it drives are declared at the top of DRIVE SYNC above, because the board menu and the Drive bar share one dropdown. |
+|  | `//  BOOT` | the one strictly ordered sequence in the file, and the order is load-bearing: dock chrome restores before first render, the undo baseline is taken after it (so boot is never an undoable edit), the asset GC runs before the pressure check so… |
+| `src/main.js` | `//  ENTRY` | The one module index.html loads. It decides whether the app may start at all, and only then calls boot(). |
+| `src/model/board.js` | `//  BOARD DOCUMENT` | the schema, the blank and normalized shapes of a board, and what of it goes to storage. |
+| `src/model/labels.js` | `//  RECORD LABELS` | the human name of a record, from the record alone, so the merge can label records that are not on the live board and the node picker, ⌘K and context menu all say the same thing. |
+| `src/model/merge.js` | `//  THREE-WAY MERGE` | reconcile a Drive board without clobbering changes the other side made. Given the common ancestor (the last-synced "base"), we know what each side actually edited, so non-overlapping edits both survive; only the SAME field of the SAME node… |
+| `src/model/sanitize.js` | `//  UNTRUSTED CONTENT` | card-body HTML and URLs arrive from shared, imported and merged boards, so they are cleaned here before they reach a live element, an <iframe src> or window.open(). |
+| `src/state.js` | `//  SHARED STATE` | the module-level variables that more than one part of the app REASSIGNS. An importer can read another module's `let` but never assign it (`no-import-assign`, and a TypeError at runtime), so anything reassigned from more than one place… |

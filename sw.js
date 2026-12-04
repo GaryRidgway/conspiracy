@@ -28,14 +28,21 @@
 // every successful online fetch refreshes its own entry, so a stale precache
 // self-heals on the next connected load. The version only tidies up entries for
 // files that no longer exist.
-const CACHE = 'whiteboard-shell-v2';
+const CACHE = 'whiteboard-shell-v3';
 
 const SHELL = [
   './',
   './index.html',
   './styles.css',
-  './src/main.js',
+  // Every module under src/ — a missing one is an offline boot that fails
+  // on its import. tests/offline.spec.js checks this list against the tree.
   './src/app.js',
+  './src/main.js',
+  './src/model/board.js',
+  './src/model/labels.js',
+  './src/model/merge.js',
+  './src/model/sanitize.js',
+  './src/state.js',
   './config.js',
   './icons/add.svg',
   './icons/button.svg',
@@ -104,7 +111,14 @@ self.addEventListener('fetch', (e) => {
 
 async function networkFirst(req) {
   try {
-    const res = await fetch(req);
+    // The app is many module files with unhashed names, and Pages lets the
+    // browser cache each for 10 minutes. A plain fetch could pair a fresh
+    // main.js with a stale module from just before a deploy — an import of
+    // a name the old file doesn't export, and the app fails to start.
+    // `no-cache` revalidates every shell file (a cheap 304 when unchanged),
+    // so one load is always one deploy. Not for navigations: re-creating a
+    // navigate request changes its mode and redirect handling.
+    const res = await fetch(req, req.mode === 'navigate' ? undefined : { cache: 'no-cache' });
     // Only a real same-origin success is worth keeping. Caching an error or an
     // opaque response here would hand it back as the offline answer forever.
     if (res && res.ok && res.type === 'basic') {

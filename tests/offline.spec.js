@@ -10,9 +10,27 @@
 //  differs: what happens with the network gone.
 // ════════════════════════════════════════════════════════════════════════
 import { test, expect } from '@playwright/test';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { addCardAt, installErrorGuard } from './helpers.js';
 
 installErrorGuard(test);
+
+// The precache is a hand-kept list, and a module left off it fails only
+// offline, only once the browser's own HTTP cache has let it go — the boot
+// test below passes anyway, because Chromium still holds the file. So check
+// the list against the tree instead of trusting a page load to notice.
+test('the offline shell lists every module in src/, and nothing that is gone', { tag: '@offline' }, () => {
+  const root = path.dirname(test.info().config.configFile);
+  const sw = readFileSync(path.join(root, 'sw.js'), 'utf8');
+  const listed = [...sw.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]);
+  const walk = (dir) => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(`${dir}/${e.name}`) : e.name.endsWith('.js') ? [`${dir}/${e.name}`] : []);
+  for (const mod of walk('src')) expect(listed, `sw.js SHELL is missing ./${mod}`).toContain(mod);
+  for (const f of listed) {
+    expect(() => readFileSync(path.join(root, f)), `sw.js SHELL lists ./${f}, which does not exist`).not.toThrow();
+  }
+});
 
 // The worker registers on `load`, so every test here waits for it to take
 // control before cutting the network — otherwise it's testing a race.
