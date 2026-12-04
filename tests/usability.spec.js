@@ -1400,6 +1400,37 @@ test('an unreadable board with no room for a copy is never overwritten', { tag: 
   expect(await page.evaluate((k) => localStorage.getItem(k), 'whiteboard:board:' + id)).toBe(UNREADABLE);
 });
 
+// A pre-library board that won't fit under its new key is put back and retried
+// next boot — but nothing said so, and the board on screen was a blank one.
+test('a pre-library board that can’t be upgraded says it is still saved', { tag: '@boards' }, async ({ page }) => {
+  const LEGACY = JSON.stringify({ schema: 1, version: 3, viewport: { x: 0, y: 0, zoom: 1 },
+    cards: { o1: { x: 100, y: 100, title: 'old one', body: '' }, o2: { x: 400, y: 100, title: 'old two', body: '' } },
+    connections: {}, iframes: {} });
+  await page.evaluate((raw) => localStorage.setItem('whiteboard', raw), LEGACY);
+  await page.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (!sessionStorage.getItem('test:roomy') && String(k).startsWith('whiteboard:board:') && this.getItem(k) === null) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      return real.call(this, k, v);
+    };
+  });
+  await page.reload();
+  const notice = page.locator('#storage-notice');
+  await expect(notice.locator('.notice-text')).toContainText(/earlier board is still saved/);
+  await expect(notice.locator('.notice-show')).toHaveText('Download it');
+  expect(await page.evaluate(() => localStorage.getItem('whiteboard'))).toBe(LEGACY);
+
+  await page.evaluate(() => sessionStorage.setItem('test:roomy', '1'));   // space freed
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('whiteboard'))).toBeNull();
+  const lib = await page.evaluate(() => JSON.parse(localStorage.getItem('whiteboard:library')));
+  const mine = lib.find((b) => b.name === 'My board');
+  expect(Object.keys(JSON.parse(await page.evaluate((id) => localStorage.getItem('whiteboard:board:' + id), mine.id)).cards))
+    .toEqual(['o1', 'o2']);
+});
+
 // The notice said saving resumed "until you reload", but a reload meets the
 // same unreadable bytes and the same full storage. Room is what fixes it.
 test('with no room for a copy, the notice says to free space, and that works', { tag: '@boards' }, async ({ page }) => {

@@ -1243,6 +1243,11 @@
       } else {
         try { localStorage.setItem(STORAGE_KEY, legacy); }
         catch (e) { console.error('Could not restore the pre-library board', e); }
+        // Say so: the board on screen is a blank one, and the generic
+        // out-of-storage notice reads as if the old board were gone.
+        showStorageNotice('Your earlier board is still saved on this device, but there wasn’t room to ' +
+          'upgrade it. Free up space (export or delete a board), then reload.',
+          { label: 'Download it', run: () => downloadText(legacy, 'earlier-board.json') });
       }
     }
     if (adoptOrphanBoards(lib)) saveLibrary(lib);
