@@ -46,4 +46,7 @@ export const state = {
 
   // ── SETTINGS (storage pressure) ──
   storageWarned: false,
+
+  // ── DRIVE SYNC / OTHER TABS ──
+  remoteReplacements: 0,    // bumped whenever a pull or another tab's merge replaces the live board
 };

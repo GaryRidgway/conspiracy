@@ -7,7 +7,7 @@
 //  NETWORK-FIRST, cache as the fallback. Cache-first loads faster and is the
 //  wrong trade here: `main` auto-deploys, so cache-first means every user runs
 //  one deploy behind until the worker updates — and "an old client is holding a
-//  board a newer one wrote" is the exact hazard app.js's schema guard exists to
+//  board a newer one wrote" is the exact hazard the app's schema guard exists to
 //  contain. Network-first buys offline without ever serving stale code to an
 //  online user, which also means NO update prompt and no skipWaiting: there is
 //  nothing to hurry, because the page is already fresh whenever the network
@@ -28,7 +28,7 @@
 // every successful online fetch refreshes its own entry, so a stale precache
 // self-heals on the next connected load. The version only tidies up entries for
 // files that no longer exist.
-const CACHE = 'whiteboard-shell-v3';
+const CACHE = 'whiteboard-shell-v4';
 
 const SHELL = [
   './',
@@ -36,13 +36,61 @@ const SHELL = [
   './styles.css',
   // Every module under src/ — a missing one is an offline boot that fails
   // on its import. tests/offline.spec.js checks this list against the tree.
-  './src/app.js',
+  './src/boot.js',
+  './src/core/assets.js',
+  './src/core/commit.js',
+  './src/core/constants.js',
+  './src/core/export.js',
+  './src/core/library.js',
+  './src/core/persistence.js',
+  './src/core/undo.js',
+  './src/interaction/canvas.js',
+  './src/interaction/clipboard.js',
+  './src/interaction/delete.js',
+  './src/interaction/drag.js',
+  './src/interaction/image-paste.js',
+  './src/interaction/keyboard-nav.js',
+  './src/interaction/keyboard.js',
+  './src/interaction/selection.js',
+  './src/interaction/touch.js',
   './src/main.js',
   './src/model/board.js',
   './src/model/labels.js',
   './src/model/merge.js',
   './src/model/sanitize.js',
+  './src/nodes/button.js',
+  './src/nodes/card.js',
+  './src/nodes/connections.js',
+  './src/nodes/docked-buttons.js',
+  './src/nodes/frame.js',
+  './src/nodes/iframe.js',
+  './src/nodes/image.js',
+  './src/nodes/ports.js',
+  './src/nodes/registry.js',
+  './src/nodes/rename.js',
   './src/state.js',
+  './src/sync/asset-sync.js',
+  './src/sync/background-sync.js',
+  './src/sync/drive-sync.js',
+  './src/sync/google-drive.js',
+  './src/sync/merge-review.js',
+  './src/sync/other-tabs.js',
+  './src/ui/add-tools.js',
+  './src/ui/announce.js',
+  './src/ui/board-library.js',
+  './src/ui/color-filter.js',
+  './src/ui/context-menu.js',
+  './src/ui/dock-window.js',
+  './src/ui/help.js',
+  './src/ui/listbox-nav.js',
+  './src/ui/modals.js',
+  './src/ui/pin-dock.js',
+  './src/ui/quick-jump.js',
+  './src/ui/rich-text.js',
+  './src/ui/settings.js',
+  './src/view/fit.js',
+  './src/view/hydration.js',
+  './src/view/view.js',
   './config.js',
   './icons/add.svg',
   './icons/button.svg',
@@ -130,7 +178,7 @@ async function networkFirst(req) {
     const hit = await caches.match(req, { ignoreSearch: true });
     if (hit) return hit;
     // A deep link (#board=…, ?anything) is still the app asking to start. Serve
-    // the shell and let app.js read the board out of local storage, which is
+    // the shell and let the app read the board out of local storage, which is
     // where it lives anyway.
     if (req.mode === 'navigate' && req.destination === 'document') {
       const shell = await caches.match('./index.html', { ignoreSearch: true })

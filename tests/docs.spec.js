@@ -1,6 +1,6 @@
 // ════════════════════════════════════════════════════════════════════════
 //  DOCS
-//  MAP.md and the ARCHITECTURE.md contents are generated from app.js, and a
+//  MAP.md and the ARCHITECTURE.md contents are generated from src/, and a
 //  generated file nobody regenerates is worse than none — it sends readers
 //  confidently to the wrong place. The freshness check rides this suite
 //  because the suite already gates every commit, whereas a git or editor
@@ -10,7 +10,7 @@
 // ════════════════════════════════════════════════════════════════════════
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 // The repo root is where playwright.config.js sits. Asking the runner beats
@@ -20,14 +20,15 @@ import path from 'node:path';
 const root = () => path.dirname(test.info().config.configFile);
 const read = (f) => readFileSync(path.join(root(), f), 'utf8');
 
-// app.js is one file on purpose, but "one file" is a decision to keep making,
-// not a licence to grow forever. This trips well before the file becomes
-// unnavigable so that splitting it is a deliberate choice with a diff
-// attached, rather than something discovered years later. Raising the
-// ceiling is a fine outcome — doing it silently is not.
-// Raised from 10,000 to finish the code-review fixes; splitting app.js into
-// smaller files is planned next, which should bring it back well under.
-const MAX_APP_LINES = 10_500;
+// No module may grow past this. The app was once one 10,000-line file, and it
+// got there one reasonable addition at a time; the ceiling makes the next
+// split a decision with a diff attached instead of something discovered
+// later. Raising it is a fine outcome — doing it silently is not.
+const MAX_MODULE_LINES = 1_000;
+
+const modules = (dir = 'src') =>
+  readdirSync(path.join(root(), dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? modules(`${dir}/${e.name}`) : e.name.endsWith('.js') ? [`${dir}/${e.name}`] : []);
 
 test('MAP.md and the ARCHITECTURE.md contents are up to date', { tag: '@docs' }, () => {
   let out;
@@ -44,13 +45,15 @@ test('MAP.md and the ARCHITECTURE.md contents are up to date', { tag: '@docs' },
   expect(out).toContain('current');
 });
 
-test(`app.js stays under ${MAX_APP_LINES.toLocaleString()} lines`, { tag: '@docs' }, () => {
-  const lines = read('src/app.js').split('\n').length;
-  expect(
-    lines,
-    `app.js is ${lines.toLocaleString()} lines. Either split a section out, or raise ` +
-      `MAX_APP_LINES here on purpose — the point is that crossing this is a decision.`
-  ).toBeLessThanOrEqual(MAX_APP_LINES);
+test(`every module in src/ stays under ${MAX_MODULE_LINES.toLocaleString()} lines`, { tag: '@docs' }, () => {
+  for (const f of modules()) {
+    const lines = read(f).split('\n').length;
+    expect(
+      lines,
+      `${f} is ${lines.toLocaleString()} lines. Either split a section out, or raise ` +
+        `MAX_MODULE_LINES here on purpose — the point is that crossing this is a decision.`
+    ).toBeLessThanOrEqual(MAX_MODULE_LINES);
+  }
 });
 
 // Lint rides the suite for the same reason the map check does. Its job here

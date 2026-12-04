@@ -1,9 +1,10 @@
 // ════════════════════════════════════════════════════════
-//  BOARD DOCUMENT — the schema, the blank and normalized shapes of a
-//  board, and what of it goes to storage. Pure: no DOM, no app state,
-//  no side effects at import, so it can be loaded and tested anywhere.
+//  DATA MODEL — one board document. Keyed MAPS for every collection;
+//  positions in world coordinates. Synced to Drive as JSON. This module
+//  holds the schema, the blank and normalized shapes of a board, and what
+//  of it goes to storage. Pure: no DOM, no app state, nothing happens at
+//  import, so it loads and tests anywhere (tests/model.spec.js).
 // ════════════════════════════════════════════════════════
-
 export const SCHEMA_VERSION = 1;
 
 export function blankBoard() {

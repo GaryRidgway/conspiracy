@@ -5,7 +5,7 @@
 //  dynamic import() can finish after the page's `load` event, and then the
 //  first keypress can land before any handler is attached.
 // ════════════════════════════════════════════════════════
-import { boot } from './app.js';
+import { boot } from './boot.js';
 
 // Some privacy modes and policies make merely touching localStorage throw.
 // Boot reads it in a dozen unguarded places, so probe once and explain,
