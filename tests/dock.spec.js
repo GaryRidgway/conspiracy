@@ -1982,3 +1982,33 @@ test('keyboard connect only aims within its own window', { tag: ['@dock', '@conn
   await expect(page.locator('#connections g.conn')).toHaveCount(1);
   await expect(page.locator('#connections g.conn')).toBeVisible();
 });
+
+// CODE-REVIEW 10.7: the panel menu's Add committed the new node, then docked it
+// and committed again, so one ⌘Z moved it out onto the canvas and a second
+// removed it.
+test('a node added from the panel menu undoes in one step', { tag: '@dock' }, async ({ page }) => {
+  await page.evaluate(() => {
+    const id = 'b_addundo';
+    const content = {
+      schema: 1, version: 3,
+      cards: { f: { x: 1400, y: 100, w: 500, h: 360, kind: 'frame', title: 'Panel', dockMembers: [] } },
+      iframes: {}, connections: {},
+    };
+    const lib = JSON.parse(localStorage.getItem('whiteboard:library'));
+    lib.unshift({ id, name: 'Add undo', mode: 'device', updatedAt: Date.now() });
+    localStorage.setItem('whiteboard:library', JSON.stringify(lib));
+    localStorage.setItem('whiteboard:board:' + id, JSON.stringify(content));
+    localStorage.setItem('whiteboard:current', id);
+  });
+  await page.reload();
+  const panel = await page.locator('#dock-viewport').boundingBox();
+  await page.mouse.click(panel.x + panel.width / 2, panel.y + panel.height / 2, { button: 'right' });
+  await page.locator('#context-menu .ctx-item', { hasText: 'Add card here' }).click();
+  await expect(page.locator('#dock-world .node.card')).toHaveCount(1);
+  await page.keyboard.press('Escape');                       // leave the title rename
+  await expect(page.locator('#saveState')).toHaveText('saved');
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  await expect(page.locator('.node.card')).toHaveCount(0);   // gone, not moved to the canvas
+});

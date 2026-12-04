@@ -2283,9 +2283,12 @@
     delBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteNode(id); });
   }
 
-  function createCard(worldX, worldY) {
+  // opts.intoDock: the new node joins the active panel tab in the SAME commit —
+  // docking it with a second one made ⌘Z first move it out onto the canvas.
+  function createCard(worldX, worldY, opts) {
     const id = newId('c_');
     board.cards[id] = { x: Math.round(worldX), y: Math.round(worldY), title: '', body: '' };
+    if (opts && opts.intoDock) addToDockTab([id]);
     commit();
     const el = renderCard(id);
     selectNode(id);
@@ -2427,9 +2430,10 @@
     commit();
   }
 
-  function createButton(worldX, worldY) {
+  function createButton(worldX, worldY, opts) {   // opts: see createCard
     const id = newId('c_');
     board.cards[id] = { kind: 'button', x: Math.round(worldX), y: Math.round(worldY), title: BUTTON_DEFAULT_TITLE };
+    if (opts && opts.intoDock) addToDockTab([id]);
     commit();
     renderCard(id);
     selectNode(id);
@@ -3671,9 +3675,10 @@
     }
   }
 
-  function createFrameNode(worldX, worldY) {
+  function createFrameNode(worldX, worldY, opts) {   // opts: see createCard
     const id = newId('c_');
     board.cards[id] = { kind: 'frame', x: Math.round(worldX), y: Math.round(worldY), w: 640, h: 400, title: 'Frame' };
+    if (opts && opts.intoDock) addToDockTab([id]);
     commit();
     const el = renderCard(id);
     selectNode(id);
@@ -4170,13 +4175,14 @@
     exitCrop();
   }, true);
 
-  function createImageNode(worldX, worldY, rec) {
+  function createImageNode(worldX, worldY, rec, opts) {   // opts: see createCard
     const id = newId('c_');
     const box = imageBox(rec);
     board.cards[id] = {
       kind: 'image', x: Math.round(worldX), y: Math.round(worldY),
       w: box.w, h: box.h, asset: rec.id,
     };
+    if (opts && opts.intoDock) addToDockTab([id]);
     commit();
     renderCard(id);
     selectNode(id);
@@ -4691,13 +4697,14 @@
     return /^https?:\/\//i.test(u.trim()) ? u : '';
   }
 
-  function createIframe(worldX, worldY, src) {
+  function createIframe(worldX, worldY, src, opts) {   // opts: see createCard
     const id = newId('f_');
     board.iframes[id] = {
       x: Math.round(worldX), y: Math.round(worldY),
       w: 480, h: 320, src, logicalWidth: IFRAME_LOGICAL_WIDTH,
       title: 'Webpage ' + nextWebpageNumber()
     };
+    if (opts && opts.intoDock) addToDockTab([id]);
     commit();
     renderIframe(id);
     selectNode(id);
@@ -5481,10 +5488,9 @@
       } else {
         const box = imageBox(rec);
         const r = visibleRect();
-        const id = createImageNode(
+        createImageNode(
           drop ? drop.x : r.x + r.w / 2 - box.w / 2,
-          drop ? drop.y : r.y + r.h / 2 - box.h / 2, rec);
-        if (drop && drop.intoDock) addToDockTab([id]);
+          drop ? drop.y : r.y + r.h / 2 - box.h / 2, rec, { intoDock: drop && drop.intoDock });
       }
       // The moment the number moved, and the moment the advice is most useful.
       checkStoragePressure();
@@ -5513,8 +5519,7 @@
         const box = imageBox(rec);
         // Centred on the chosen point, like every other "add here"; a multi-file
         // pick cascades instead of stacking every image on one spot.
-        const id = createImageNode(at.x - box.w / 2 + n * 28, at.y - box.h / 2 + n * 28, rec);
-        if (opts && opts.intoDock) addToDockTab([id]);
+        createImageNode(at.x - box.w / 2 + n * 28, at.y - box.h / 2 + n * 28, rec, opts);
         n++;
       }
       if (n) checkStoragePressure();
@@ -6292,10 +6297,7 @@
       // creations from the panel menu join the active tab (membership is
       // gesture-based; the embed modal carries the flag through its submit)
       for (const t of ADD_TOOLS) {
-        items.push({ label: t.menu, action: () => {
-          const nid = t.at(world, { intoDock: inDockMenu });
-          if (inDockMenu && typeof nid === 'string') { addToDockTab([nid]); commit(); }
-        } });
+        items.push({ label: t.menu, action: () => t.at(world, { intoDock: inDockMenu }) });
       }
       if (clipboard) items.push({ label: 'Paste here', hint: '⌘V', action: () => pasteClipboard(world, { intoDock: inDockMenu }) });
       items.push('sep');
@@ -6641,11 +6643,11 @@
   //  so a new node kind cannot appear in one and silently miss the other.
   // ════════════════════════════════════════════════════════
   const ADD_TOOLS = [
-    { btn: 'addCard', menu: 'Add card here', at: (w) => createCard(w.x - 120, w.y - 24) },
-    { btn: 'addFrameNode', menu: 'Add frame here', at: (w) => createFrameNode(w.x - 320, w.y - 200) },
+    { btn: 'addCard', menu: 'Add card here', at: (w, o) => createCard(w.x - 120, w.y - 24, o) },
+    { btn: 'addFrameNode', menu: 'Add frame here', at: (w, o) => createFrameNode(w.x - 320, w.y - 200, o) },
     { btn: 'addFrame', menu: 'Add embed here', at: (w, o) => openFrameModal({ type: 'create', at: w, intoDock: o && o.intoDock }), center: () => openFrameModal({ type: 'create' }) },
     { btn: 'addImage', menu: 'Add image here', at: (w, o) => pickImageFile(w, { intoDock: o && o.intoDock }) },
-    { btn: 'addButton', menu: 'Add button here', at: (w) => createButton(w.x - 60, w.y - 18) },
+    { btn: 'addButton', menu: 'Add button here', at: (w, o) => createButton(w.x - 60, w.y - 18, o) },
   ];
   for (const t of ADD_TOOLS) {
     document.getElementById(t.btn).addEventListener('click', () =>
@@ -6869,8 +6871,7 @@
       }
     } else {
       const c = mode.at || toWorld(innerWidth / 2, innerHeight / 2);
-      const nid = createIframe(c.x - 240, c.y - 160, src);
-      if (mode.intoDock) { addToDockTab([nid]); commit(); }   // created from the panel's menu
+      createIframe(c.x - 240, c.y - 160, src, { intoDock: mode.intoDock });   // panel menu
     }
   }
 

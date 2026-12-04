@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 60 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 61 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1015,7 +1015,7 @@ a modal or `#context-menu`.
 **Fix:** apply the dock-tab/`isDockItem` exclusion after the root
 substitution.
 
-### 10.7 — Low: adding a node from the side panel's menu takes two undos, and the first moves it onto the main canvas — **confirmed**
+### 10.7 — Low: adding a node from the side panel's menu takes two undos, and the first moves it onto the main canvas — **confirmed** · ✅ FIXED
 
 - The panel menu's Add actions commit on create, then `addToDockTab` and
   commit again (`app.js:5977–5980`). The embed modal does the same
