@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 58 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 59 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -902,7 +902,7 @@ were cloned too. Do it in one shared place (`addNodeFromData` or
 **Fix:** in `startBoxSelect`'s `onUp`, only run the tap action
 (`onTap` / `clearSelection`) when `ev.type === 'pointerup'`.
 
-### 9.4 — Low: Cut then paste breaks every link into the moved items, without asking
+### 9.4 — Low: Cut then paste breaks every link into the moved items, without asking · ✅ FIXED
 
 - Cut skips the unlink prompt (`deleteNodes(…, { ask: false })`,
   `app.js:5953`, `6967`) on the grounds that the items are coming back. But

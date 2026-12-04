@@ -5048,3 +5048,48 @@ test('Space still pans after a mouse click left focus on a toolbar button', { ta
   expect(await worldScale(page)).toBeCloseTo(scale1, 5);    // Space didn't press Zoom in again
   expect(await page.evaluate(() => document.getElementById('world').style.transform)).not.toBe(before);
 });
+
+// CODE-REVIEW 9.4: Cut skips the unlink prompt because the items are "coming
+// back", but paste minted new ids, so every link and button aimed at them broke.
+// The first paste after a Cut now keeps the original ids when they're free.
+test('cut then paste keeps links and buttons pointing at the moved card', { tag: '@cards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    const key = 'whiteboard:board:' + localStorage.getItem('whiteboard:current');
+    const b = JSON.parse(localStorage.getItem(key));
+    b.cards = {
+      a: { x: 200, y: 200, title: 'A', body: 'see <a class="node-link" data-node="b" href="#node=b">B</a>' },
+      b: { x: 600, y: 200, title: 'B', body: '' },
+      go: { x: 200, y: 450, title: 'Go', kind: 'button', action: { type: 'node', target: 'b' } },
+    };
+    b.connections = {};
+    b.version++;
+    localStorage.setItem(key, JSON.stringify(b));
+  });
+  await page.reload();
+  const cards = () => page.evaluate(() => JSON.parse(localStorage.getItem(
+    'whiteboard:board:' + localStorage.getItem('whiteboard:current'))).cards);
+  const link = page.locator('.node[data-id="a"] .card-body a.node-link');
+  await expect(link).not.toHaveClass(/link-broken/);
+
+  await page.locator('.node[data-id="b"]').click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(page.locator('.node[data-id="b"]')).toHaveCount(0);
+  await expect(link).toHaveClass(/link-broken/);
+
+  await page.mouse.move(700, 500);
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.locator('.node[data-id="b"]')).toHaveCount(1);   // same id: it moved
+  await expect(link).not.toHaveClass(/link-broken/);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  const after = await cards();
+  expect(after[after.go.action.target]).toBeTruthy();
+  expect(after.go.action.target).toBe('b');
+
+  // only the first paste is a move; another one is a copy with its own id
+  await page.mouse.move(900, 300);
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  const ids = Object.entries(await cards()).filter(([, c]) => c.title === 'B').map(([id]) => id);
+  expect(ids).toHaveLength(2);
+  expect(ids).toContain('b');
+});

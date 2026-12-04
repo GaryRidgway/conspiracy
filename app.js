@@ -2858,7 +2858,7 @@
           'sep',
           { label: 'Duplicate', action: () => duplicateNodes([id]) },
           { label: 'Copy', action: () => copyNodes([id]) },
-          { label: 'Cut', action: () => { copyNodes([id]); deleteNode(id, { ask: false }); renderPinDock(); } },
+          { label: 'Cut', action: () => { cutNodes([id]); renderPinDock(); } },
           'sep',
           { swatches: true, current: d.color || null, onPick: (key) => setNodesColor([id], key) },
           'sep',
@@ -5182,20 +5182,20 @@
 
   // Create a node from a plain data object (a deep copy of another node's data);
   // returns the new id. Shared by duplicate and paste.
-  function addNodeFromData(type, data) {
+  function addNodeFromData(type, data, id) {
     // `dockMembers` is what MAKES a node a dock tab, so an inherited one would
     // mint a second tab claiming the source's members (two homes per node),
     // or, pasted on another board, ids that don't exist there. A copy lands
     // undocked, on the canvas. Dropped before render, which reads the field.
     delete data.dockMembers;
     if (type === 'card') {
-      const nid = newId('c_');
+      const nid = id || newId('c_');
       board.cards[nid] = data;
       // a copy of a pinned button is born pinned: dock chip, not canvas node
       if (isPinned(nid)) renderPinDock(); else renderCard(nid);
       return nid;
     }
-    const nid = newId('f_'); board.iframes[nid] = data; renderIframe(nid); return nid;
+    const nid = id || newId('f_'); board.iframes[nid] = data; renderIframe(nid); return nid;
   }
   // Re-create connections from {from,to} pairs, remapping endpoints through
   // idMap; only pairs whose BOTH endpoints were cloned carry over.
@@ -5276,6 +5276,10 @@
   // offset so repeated pastes don't stack exactly.
   let clipboard = null;
   let pasteCount = 0;
+  // Set by a Cut, spent by the next paste. Cut skips the unlink prompt because
+  // the items are coming back — so the paste that brings them back reuses
+  // their ids, and every link and button aimed at them keeps working.
+  let clipboardIsCut = false;
   // When ⌘V pastes internal-clipboard nodes it preventDefaults, and every
   // browser we've checked then skips the `paste` event entirely — but the image
   // paste handler still double-checks, because a browser that fired both would
@@ -5313,10 +5317,16 @@
       .filter((c) => idset.has(c.from) && idset.has(c.to))
       .map((c) => ({ from: c.from, to: c.to }));
     clipboard = { nodes, conns };
+    clipboardIsCut = false;
     pasteCount = 0;
     lastPasteAnchor = null;
   }
   const copySelection = () => copyNodes([...selectedNodes]);
+  function cutNodes(ids) {
+    copyNodes(ids);
+    deleteNodes(ids, { ask: false });
+    clipboardIsCut = true;
+  }
 
   // opts.intoDock: the pasted nodes join the active dock tab (membership is
   // gesture-based) — set when the paste happened over the panel.
@@ -5347,12 +5357,18 @@
       lastPasteAnchor = null;
       dx = dy = 24 * (++pasteCount);
     }
+    // Only when EVERY id is free: a partial reuse would split one group into
+    // moved and copied halves. Another board takes them too — links inside
+    // the moved group then survive the move.
+    const keepIds = clipboardIsCut && clipboard.nodes.every((it) =>
+      !Object.hasOwn(board.cards, it.oldId) && !Object.hasOwn(board.iframes, it.oldId));
+    clipboardIsCut = false;
     const idMap = {};
     for (const item of clipboard.nodes) {
       const data = JSON.parse(JSON.stringify(item.data));
       data.x += dx; data.y += dy;
       if (data.pinned) data.pinned = Date.now();   // pasted pins join the dock's tail
-      idMap[item.oldId] = addNodeFromData(item.type, data);
+      idMap[item.oldId] = addNodeFromData(item.type, data, keepIds ? item.oldId : undefined);
     }
     remapConnections(clipboard.conns, idMap);
     remapAttachments(idMap);
@@ -5360,6 +5376,7 @@
     setSelection(Object.values(idMap));
     scheduleFrameEval();
     commit();
+    if (keepIds) refreshBrokenLinks();   // links to the moved items work again
   }
 
   // ════════════════════════════════════════════════════════
@@ -6251,7 +6268,7 @@
       }
       items.push({ label: many ? 'Duplicate selection' : 'Duplicate', hint: '⌘D', action: duplicateSelection });
       items.push({ label: 'Copy', hint: '⌘C', action: copySelection });
-      items.push({ label: 'Cut', hint: '⌘X', action: () => { copySelection(); deleteNodes([...selectedNodes], { ask: false }); } });
+      items.push({ label: 'Cut', hint: '⌘X', action: () => cutNodes([...selectedNodes]) });
       if (clipboard) items.push({ label: 'Paste here', hint: '⌘V', action: () => pasteClipboard(world, { intoDock: inDockMenu }) });
       // frames can't come forward (always behind by design), so only offer the
       // item when the selection holds something stackable
@@ -7291,8 +7308,7 @@
     }
     if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x' && selectedNodes.size) {
       e.preventDefault();
-      copySelection();
-      deleteNodes([...selectedNodes], { ask: false });
+      cutNodes([...selectedNodes]);
       return;
     }
     if (boardKeys && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboard) {
@@ -7633,7 +7649,8 @@
   // never stored: sanitizeHtml drops the class and title on the way into a
   // record, so an undo or merge that restores the item heals the link on the
   // next refresh, and nothing about it syncs. Refreshed by renderCard (its own
-  // body), reconcileToBoard (undo/pull/merge) and deleteNodes.
+  // body), reconcileToBoard (undo/pull/merge), deleteNodes and a paste that
+  // brings cut items back under their old ids.
   function refreshBrokenLinks(root) {
     for (const a of (root || document).querySelectorAll('.card-body a[href]')) {
       const id = linkTargetId(a);
