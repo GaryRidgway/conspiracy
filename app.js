@@ -1582,9 +1582,12 @@
   // every path that adds, rewrites, or removes a connection goes through.
   const connsByNode = new Map();
 
+  // Own keys only: ids come from content (links, button targets), and on a
+  // plain object `constructor` or `toString` would "exist" — never marked
+  // broken, and a dead end when followed.
   function getNode(id) {
-    if (board.cards[id])   return { type: 'card',   data: board.cards[id] };
-    if (board.iframes[id]) return { type: 'iframe', data: board.iframes[id] };
+    if (Object.hasOwn(board.cards, id) && board.cards[id])     return { type: 'card',   data: board.cards[id] };
+    if (Object.hasOwn(board.iframes, id) && board.iframes[id]) return { type: 'iframe', data: board.iframes[id] };
     return null;
   }
 

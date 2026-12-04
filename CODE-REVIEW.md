@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 62 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 63 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1096,7 +1096,7 @@ the next `commit()`.
 **Fix:** while a board name is being edited (or a row has focus), skip the
 rebuild or update names in place, and re-render when the rename ends.
 
-### 11.4 — Low: links to ids like `constructor` or `toString` never show as broken and do nothing when clicked — **confirmed**
+### 11.4 — Low: links to ids like `constructor` or `toString` never show as broken and do nothing when clicked — **confirmed** · ✅ FIXED
 
 - `getNode` reads `board.cards[id]` from a plain object, and
   `board.cards['constructor']` is `Object`, so it counts as present. An

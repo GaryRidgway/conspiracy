@@ -1957,3 +1957,22 @@ test('Fit never zooms below the minimum, so zoom-out never zooms in', { tag: '@n
   await page.click('#zoomOut');
   expect(await zoom()).toBe(10);
 });
+
+// CODE-REVIEW 11.4: getNode read board.cards[id] off a plain object, so a link
+// to `constructor` found Object and counted as present: never marked broken,
+// and clicking it did nothing at all.
+test('a link to a built-in name like constructor is marked broken', { tag: '@cards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: { a: { x: 200, y: 200, title: 'A',
+        body: 'see <a class="node-link" data-node="constructor" href="#node=constructor">it</a>' } },
+      connections: {}, iframes: {},
+    }));
+  });
+  await page.reload();
+  const link = page.locator('.node[data-id="a"] .card-body a.node-link');
+  await expect(link).toHaveClass(/link-broken/);
+  await link.click();
+  await expect(page.locator('#link-notice .notice-text')).toHaveText('The item this links to was deleted.');
+});
