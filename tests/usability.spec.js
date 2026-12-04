@@ -1400,6 +1400,32 @@ test('an unreadable board with no room for a copy is never overwritten', { tag: 
   expect(await page.evaluate((k) => localStorage.getItem(k), 'whiteboard:board:' + id)).toBe(UNREADABLE);
 });
 
+// The notice said saving resumed "until you reload", but a reload meets the
+// same unreadable bytes and the same full storage. Room is what fixes it.
+test('with no room for a copy, the notice says to free space, and that works', { tag: '@boards' }, async ({ page }) => {
+  await seedUnreadable(page);
+  await page.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (!sessionStorage.getItem('test:roomy') && String(k).startsWith('whiteboard:corrupt:')) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      return real.call(this, k, v);
+    };
+  });
+  await page.reload();
+  const notice = page.locator('#storage-notice .notice-text');
+  await expect(notice).toContainText(/free up space/);
+  await expect(notice).not.toContainText(/until you reload/);
+
+  await page.evaluate(() => sessionStorage.setItem('test:roomy', '1'));   // space freed
+  await page.reload();
+  await expect(notice).toContainText(/original was kept/);
+  await addCardAt(page, 400, 300);
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await boardRaw(page)).not.toBe(UNREADABLE);
+});
+
 // Some privacy modes and policies make touching localStorage throw at all. The
 // IIFE used to die on the first unguarded read: a blank page, no message.
 test('blocked site storage shows a message instead of a blank page', { tag: '@boards' }, async ({ page }) => {

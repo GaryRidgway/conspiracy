@@ -1037,7 +1037,8 @@
     unreadableNoticed.add(id);
     const onDrive = e && e.mode === 'drive';
     showStorageNotice('This board’s saved data couldn’t be read, so it opened empty. ' +
-      (kept ? 'The original was kept. ' : 'Storage is too full to keep a copy, so changes here won’t be saved until you reload. ') +
+      (kept ? 'The original was kept. ' : 'Storage is too full to keep a copy, so changes here won’t be saved. ' +
+        'Download it, free up space (export or delete a board), then reload. ') +
       (onDrive ? 'It will be restored from Drive. ' : ''),
       { label: 'Download it', run: () => downloadText(raw, 'unreadable-board-' + id + '.txt') });
   }
