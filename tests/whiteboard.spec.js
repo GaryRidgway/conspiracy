@@ -1997,3 +1997,30 @@ test('a web link to another site with #node= stays a web link', { tag: '@cards' 
   expect(await page.evaluate(() => window.__opened)).toBe('https://example.com/docs#node=intro');
   await expect(page.locator('#link-notice')).toBeHidden();
 });
+
+// CODE-REVIEW 11.6: sanitizeHtml kept `node-link` and `data-node` whatever the
+// href, so shared content could dress an outside URL as a board chip (without
+// target/rel), or point the chip and its href at different items.
+test('only a #node= link is a board chip, and its target comes from the href', { tag: '@cards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        a: { x: 200, y: 200, title: 'A', body:
+          '<a class="node-link" data-node="b" href="https://evil.example/">Project plan</a> ' +
+          '<a class="node-link" data-node="b" href="#node=c">mixed</a>' },
+        b: { x: 600, y: 200, title: 'B', body: '' },
+        c: { x: 600, y: 500, title: 'C', body: '' },
+      },
+      connections: {}, iframes: {},
+    }));
+  });
+  await page.reload();
+  const body = page.locator('.node[data-id="a"] .card-body');
+  const fake = body.locator('a', { hasText: 'Project plan' });
+  await expect(fake).not.toHaveClass(/node-link/);
+  await expect(fake).toHaveAttribute('target', '_blank');
+  await expect(fake).toHaveAttribute('rel', /noopener/);
+  await expect(fake).not.toHaveAttribute('data-node', /.*/);
+  await expect(body.locator('a', { hasText: 'mixed' })).toHaveAttribute('data-node', 'c');
+});

@@ -7605,12 +7605,16 @@
           }
           if (n.tagName === 'A') {
             const href = n.getAttribute('href') || '';
-            const isNode = n.classList.contains('node-link');
+            // A chip is a `#node=` href, full stop — the form insertLink writes.
+            // Trusting the class let shared content dress an outside URL as a
+            // board chip, and copying data-node let the chip and its href name
+            // different items; both now derive from the href.
+            const chipId = /^#node=/.test(href) && n.classList.contains('node-link')
+              ? deepLinkNodeId(href) : null;
             if (/^#node=/.test(href) || /^https?:\/\//i.test(href)) el.setAttribute('href', href);
-            if (isNode) {
+            if (chipId) {
               el.className = 'node-link';
-              const dn = n.getAttribute('data-node');
-              if (dn) el.setAttribute('data-node', dn);
+              el.setAttribute('data-node', chipId);
               el.setAttribute('contenteditable', 'false');
             } else if (/^https?:\/\//i.test(href)) {
               el.setAttribute('target', '_blank');

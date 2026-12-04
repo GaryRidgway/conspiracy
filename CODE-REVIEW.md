@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 64 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 65 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1118,7 +1118,7 @@ rebuild or update names in place, and re-render when the rename ends.
 **Fix:** treat an http(s) href as a deep link only when its origin and path
 match this app's (`location`); otherwise follow it as a web link.
 
-### 11.6 — Low: the sanitizer lets an external URL look like an internal board link
+### 11.6 — Low: the sanitizer lets an external URL look like an internal board link · ✅ FIXED
 
 - `sanitizeHtml` keeps `class="node-link"` and `data-node` whatever the href
   (`app.js:7234–7246`). A shared board can carry
