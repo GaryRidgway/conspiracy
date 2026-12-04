@@ -8030,6 +8030,11 @@
     e.preventDefault();
     captureLinkTarget();
     linkCaptured = true;
+    // A press released elsewhere never clicks; left set, the flag made a later
+    // keyboard press reuse this spot. A release ON the button clicks, and the
+    // click clears it. Capture phase: the canvas stops some releases bubbling.
+    window.addEventListener('mouseup', (ev) => { if (!ttLink.contains(ev.target)) linkCaptured = false; },
+      { once: true, capture: true });
   });
   ttLink.addEventListener('click', () => {
     if (!linkCaptured) captureLinkTarget();

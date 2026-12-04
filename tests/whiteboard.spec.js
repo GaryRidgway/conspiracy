@@ -454,6 +454,35 @@ test('card links show a hand exactly when a click would follow them', { tag: ['@
 // A picker opened from one card must never save into another: clicking into
 // card B with A's picker open used to land the link in A's DOM while writing
 // B's body over A's record.
+// A press on the link button records where the link goes, and only its click
+// cleared the "already recorded" flag — so a press released elsewhere left it
+// set, and a later keyboard press reused that old spot instead of the caret.
+test('a link button press that never clicks doesn’t pin a later link’s spot', { tag: '@nav' }, async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('whiteboard', JSON.stringify({ schema: 1, version: 1,
+    viewport: { x: 0, y: 0, zoom: 1 }, cards: { a: { x: 200, y: 200, title: 'A', body: 'one two' },
+      b: { x: 600, y: 200, title: 'Bee', body: '' } }, connections: {}, iframes: {} })));
+  await page.reload();
+  const body = page.locator('.node[data-id="a"] .card-body');
+  await body.click();
+  const caretAt = (end) => page.evaluate((end) => {
+    const t = document.querySelector('.node[data-id="a"] .card-body').firstChild;
+    const r = document.createRange(); r.setStart(t, end ? t.length : 3); r.collapse(true);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }, end);
+  await caretAt(false);                     // after "one"
+  const box = await page.locator('#tt-link').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 200, box.y + 200);
+  await page.mouse.up();                    // released off the button: no click
+  await caretAt(true);                      // caret now after "two"
+  await page.evaluate(() => document.getElementById('tt-link').focus());
+  await page.keyboard.press('Enter');
+  await page.locator('#node-picker .np-item', { hasText: 'Bee' }).click();
+  await expect(body.locator('a.node-link')).toHaveCount(1);
+  expect(await body.evaluate((el) => el.textContent.trim())).toMatch(/^one two\s*Bee$/);
+});
+
 test('the link picker never writes one card’s text into another', { tag: '@nav' }, async ({ page }) => {
   const tgtId = await (await makeCardAt(page, 700, 520, { title: 'Tgt' })).getAttribute('data-id');
   const a = await makeCardAt(page, 300, 300, { title: 'A', body: 'alpha' });
