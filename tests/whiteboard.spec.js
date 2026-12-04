@@ -1936,3 +1936,24 @@ test('arrows on a frame follow it while it is resized', { tag: ['@frames', '@con
   await page.mouse.up();
   expect(Math.abs(ab.x - (fb.x + fb.width))).toBeLessThanOrEqual(12);   // starts at the new edge
 });
+
+// CODE-REVIEW 10.5: Fit had no MIN_ZOOM floor, so a spread-out board fit to
+// ~2% and the next zoom-out (clamped to 10%) jumped five times closer.
+test('Fit never zooms below the minimum, so zoom-out never zooms in', { tag: '@nav' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        a: { x: 0, y: 0, title: 'A', body: '' },
+        b: { x: 60000, y: 30000, title: 'B', body: '' },
+      },
+      connections: {}, iframes: {},
+    }));
+  });
+  await page.reload();
+  const zoom = async () => parseInt(await page.locator('#zoomReset').textContent(), 10);
+  await page.click('#zoomFit');
+  await expect(page.locator('#zoomReset')).toHaveText('10%');
+  await page.click('#zoomOut');
+  expect(await zoom()).toBe(10);
+});

@@ -6605,7 +6605,10 @@
     const pad = 80;
     const bw = (maxX - minX) + pad * 2;
     const bh = (maxY - minY) + pad * 2;
-    const zoom = Math.min(maxZoom, r.w / bw, r.h / bh);
+    // Floored like every other zoom path: below MIN_ZOOM the next zoom-out
+    // would clamp UP to it, i.e. "zoom out" would jump in. A board too spread
+    // to fit at the floor shows its middle instead of everything.
+    const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, r.w / bw, r.h / bh));
     setMainViewport(
       r.x + (r.w - bw * zoom) / 2 - (minX - pad) * zoom,
       r.y + (r.h - bh * zoom) / 2 - (minY - pad) * zoom,

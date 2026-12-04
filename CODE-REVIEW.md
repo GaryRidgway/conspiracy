@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 59 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 60 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -995,7 +995,7 @@ a modal or `#context-menu`.
 `pendingNodes.clear(); renderPinDock(); commit();`. Or call
 `reconcileToBoard()` after emptying the collections.
 
-### 10.5 — Low: Fit can zoom below the 10% minimum, so the next zoom-out jumps *in* — **confirmed**
+### 10.5 — Low: Fit can zoom below the 10% minimum, so the next zoom-out jumps *in* — **confirmed** · ✅ FIXED
 
 - `fitToNodes` (`app.js:6271`) has no `MIN_ZOOM` floor (`frameNode` does).
   On a widely spread board, Fit lands around 2%. The next zoom-out (− button
