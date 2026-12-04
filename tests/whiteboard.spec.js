@@ -2024,3 +2024,52 @@ test('only a #node= link is a board chip, and its target comes from the href', {
   await expect(fake).not.toHaveAttribute('data-node', /.*/);
   await expect(body.locator('a', { hasText: 'mixed' })).toHaveAttribute('data-node', 'c');
 });
+
+// CODE-REVIEW 11.7: BOOT was an unguarded run of calls, so one throw while
+// rendering skipped everything after it — undo baseline, hash links, Drive
+// sync, the offline shell — silently. Simulate an unforeseen bad record.
+test('a record that throws while rendering does not stop the rest of startup', { tag: '@boards' }, async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('whiteboard', JSON.stringify({
+      schema: 1, version: 1, viewport: { x: 0, y: 0, zoom: 1 },
+      cards: {
+        a: { x: 200, y: 200, title: 'A', body: '' },
+        bad: { x: 400, y: 200, title: 'Bad', body: '' },
+        b: { x: 600, y: 600, title: 'B', body: '' },
+      },
+      connections: {}, iframes: {},
+    }));
+  });
+  await page.addInitScript(() => {
+    const orig = Node.prototype.appendChild;
+    let thrown = false;
+    Node.prototype.appendChild = function (child) {
+      if (!thrown && child && child.dataset && child.dataset.id === 'bad') {
+        thrown = true;
+        throw new Error('simulated bad record');
+      }
+      return orig.call(this, child);
+    };
+  });
+  await page.reload();
+  await expect(page.locator('#storage-notice')).toBeVisible();
+  await expect(page.locator('#storage-notice .notice-text')).toContainText(/couldn’t load/);
+
+  // the hash listener was still installed (a renders before the bad record)
+  await page.evaluate(() => { location.hash = '#node=a'; });
+  await expect(page.locator('.node[data-id="a"]')).toHaveClass(/selected/);
+
+  // and the undo baseline was taken: a new card undoes away (counted in
+  // storage — adding a card hydrates the ones the failed render skipped)
+  const stored = () => page.evaluate(() => {
+    const raw = localStorage.getItem('whiteboard:board:' + localStorage.getItem('whiteboard:current'));
+    return Object.keys(JSON.parse(raw).cards).length;
+  });
+  await page.click('#addCard');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await stored()).toBe(4);
+  await page.click('#undoBtn');
+  await expect(page.locator('#saveState')).toHaveText('saved');
+  expect(await stored()).toBe(3);
+});

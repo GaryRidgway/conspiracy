@@ -8,8 +8,9 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 65 are fixed so far, including all
-11 "fix first" items below and every Drive sync finding.
+Medium-High, 24 Medium and 35 Low. 66 are fixed, and the other (3.5)
+needed no fix; that includes all 11 "fix first" items below and every
+Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
 
@@ -1130,7 +1131,7 @@ match this app's (`location`); otherwise follow it as a web link.
 **Fix:** keep `node-link` only when the href is `#node=<id>`, and rebuild
 `data-node` from that href instead of copying it.
 
-### 11.7 — Low: one bad record stops startup, with no message
+### 11.7 — Low: one bad record stops startup, with no message · ✅ FIXED
 
 - BOOT (`app.js:9363–9404`) is a straight run of calls with no guard. Any
   throw in an early step (e.g. 8.1's non-text embed URL in `renderAll`, or

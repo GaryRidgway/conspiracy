@@ -9915,32 +9915,46 @@
   board = loadBoardContent(currentBoardId);
   if (migrateLegacyDockMembers(currentBoardId)) { board.version++; saveBoardContent(currentBoardId, board); }
   // docked-frame window CHROME: restore before first render (see loadAndShow)
-  dock = deriveDockTabs(loadDockChrome(currentBoardId));
-  renderAll();
-  updateEmptyState();
-  lastContent = contentSnapshot();   // baseline for undo history
-  setSaveState('saved');
-  updateBoardMenuLabel();
-  renderBoardMenu();
-  focusFromHash();
+  // From here on every step runs even if an earlier one threw. A record nobody
+  // foresaw used to stop boot partway — no undo baseline, no hash links, and no
+  // Drive sync, the one thing that could repair the board — with no word why.
+  // The library and the board above stay unguarded: nothing works without them.
+  let bootFailed = false;
+  const bootStep = (fn) => {
+    try { fn(); } catch (err) { bootFailed = true; console.error('Startup step failed', err); }
+  };
+  bootStep(() => { dock = deriveDockTabs(loadDockChrome(currentBoardId)); });
+  bootStep(renderAll);
+  bootStep(updateEmptyState);
+  bootStep(() => { lastContent = contentSnapshot(); });   // baseline for undo history
+  bootStep(() => setSaveState('saved'));
+  bootStep(updateBoardMenuLabel);
+  bootStep(renderBoardMenu);
+  bootStep(focusFromHash);
   window.addEventListener('hashchange', focusFromHash);
   window.addEventListener('hashchange', onBoardHashChange);
-  maybeReconcileCurrent();   // if connected (cached token) and the open board is Drive-backed, sync it
-  startSyncPolling();        // keep the open Drive board fresh in the background
-  updateDriveChip();
-  migrateInlineImages(currentBoardId, board);   // legacy inline images → asset store
-  ASSETS.persist();          // ask not to be evicted; a request, never a guarantee
+  bootStep(maybeReconcileCurrent);   // if connected (cached token) and the open board is Drive-backed, sync it
+  bootStep(startSyncPolling);        // keep the open Drive board fresh in the background
+  bootStep(updateDriveChip);
+  bootStep(() => migrateInlineImages(currentBoardId, board));   // legacy inline images → asset store
+  bootStep(() => ASSETS.persist());  // ask not to be evicted; a request, never a guarantee
   // Reap orphaned image bytes once, off the boot path. Boot is the only safe
   // moment (see collectUnusedAssets), and it's never urgent.
   // GC first, so the pressure check measures what's actually still referenced.
-  requestIdle(() => collectUnusedAssets().then(checkStoragePressure));
+  bootStep(() => requestIdle(() => collectUnusedAssets().then(checkStoragePressure)));
   // A returning opted-in user whose session token has expired. Warm the Google
   // script NOW so the first-gesture reconnect calls for a token inside that
   // gesture's activation window rather than after a cold cross-network fetch,
   // which can outlast the window and fail for a reason that looks like consent.
-  if (DRIVE.configured() && !DRIVE.isConnected() && localStorage.getItem(DRIVE_OPTED_KEY) === '1') {
-    DRIVE.warmup();
-    armDriveGestureHook();
+  bootStep(() => {
+    if (DRIVE.configured() && !DRIVE.isConnected() && localStorage.getItem(DRIVE_OPTED_KEY) === '1') {
+      DRIVE.warmup();
+      armDriveGestureHook();
+    }
+  });
+  if (bootFailed) {
+    showStorageNotice('Part of this board couldn’t load, so some of it may be missing. Try reloading; if it keeps happening, export the board.',
+      { label: 'Export', run: exportBoard });
   }
   // Offline shell (sw.js). Every byte of the user's work is already local — the
   // only thing that ever needed the network was the app itself. Registered last,
