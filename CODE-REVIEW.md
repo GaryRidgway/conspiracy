@@ -8,7 +8,7 @@ is minor or cosmetic.
 ## Summary
 
 All 40 sections of `app.js` reviewed: **67 findings**, 7 High, 1
-Medium-High, 24 Medium and 35 Low. 61 are fixed so far, including all
+Medium-High, 24 Medium and 35 Low. 62 are fixed so far, including all
 11 "fix first" items below and every Drive sync finding.
 
 **Fix first** (data loss, security, or the app wedging):
@@ -1025,7 +1025,7 @@ substitution.
 **Fix:** make create + dock a single commit (pass `{ intoDock }` into the
 create helpers, and dock before their own `commit()`).
 
-### 10.8 — Low: a keyboard-opened context menu stays open when Tab moves focus out of it
+### 10.8 — Low: a keyboard-opened context menu stays open when Tab moves focus out of it · ✅ FIXED
 
 - The menu's key handler (`app.js:5753–5761`) handles arrows, Home and End,
   but not Tab. Tab moves focus past `#context-menu` (last in the page), and

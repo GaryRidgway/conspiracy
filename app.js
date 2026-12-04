@@ -6077,6 +6077,9 @@
     else if (e.key === 'ArrowUp') { e.preventDefault(); foci[(i - 1 + foci.length) % foci.length].focus(); }
     else if (e.key === 'Home') { e.preventDefault(); foci[0].focus(); }
     else if (e.key === 'End') { e.preventDefault(); foci[foci.length - 1].focus(); }
+    // Tab leaves a menu (the WAI-ARIA menu pattern) rather than walking focus
+    // out past it and stranding it open; closing drops focus to the canvas.
+    else if (e.key === 'Tab') { e.preventDefault(); closeContextMenu(); }
   });
 
   function closeContextMenu() {

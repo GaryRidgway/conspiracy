@@ -4737,6 +4737,20 @@ test('Delete with focus in the context menu does not delete the node', { tag: ['
   await expect(page.locator(`.node[data-id="${id}"]`)).toHaveCount(1);
 });
 
+// CODE-REVIEW 10.8: the menu handled arrows/Home/End but not Tab, so Tab
+// walked focus out past #context-menu and left the menu open with stale items.
+test('Tab closes a keyboard-opened context menu', { tag: ['@a11y', '@chrome'] }, async ({ page }) => {
+  const card = await addCardAt(page, 450, 320);
+  await page.mouse.click(60, 180);
+  await page.keyboard.press('Tab');
+  await expect(card).toHaveClass(/selected/);
+  await page.keyboard.press('m');
+  await expect(page.locator('#context-menu')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#context-menu')).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
 test('undo still works right after clicking a toolbar button', { tag: ['@undo', '@chrome'] }, async ({ page }) => {
   await page.click('#addCard');
   await expect(page.locator('.node.card')).toHaveCount(1);
