@@ -1,0 +1,4 @@
+# Whitespace-only commits. Use with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Dedent src/app.js after removing its IIFE
+99d22678e91588ef9d7b32c36b98e1ebb3d5ffcc

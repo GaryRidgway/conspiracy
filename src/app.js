@@ -1,3 +1,5 @@
+import { state } from './state.js';
+
 // ════════════════════════════════════════════════════════
 //  DATA MODEL
 //  One board document. Keyed MAPS for every collection;
@@ -45,8 +47,7 @@ const BOARD_FIELDS = new Set(['schema', 'version', 'viewport', ...BOARD_COLLECTI
 // board instead of syncing a wrong interpretation of it back over the original.
 const schemaTooNew = (content) => Number(content && content.schema) > SCHEMA_VERSION;
 
-let board = blankBoard();   // the open board's content (set at boot)
-let currentBoardId = null;
+state.board = blankBoard();   // the open board's content (set at boot)
 
 // ════════════════════════════════════════════════════════
 //  THREE-WAY MERGE — reconcile a Drive board without clobbering
@@ -215,7 +216,7 @@ function writeKey(key, value) {
     // quiet afterwards rather than letting an earlier forecast mute this.
     if (!writeFailed) {
       writeFailed = true;
-      storageWarned = true;
+      state.storageWarned = true;
       showStorageNotice('This browser is out of storage, so that change could not be saved. ' +
         'Export a board you don’t need here, or delete one, then try again.');
     }
@@ -495,23 +496,23 @@ async function migrateInlineImages(id, content) {
   // Board switched while we were decoding: that content object is orphaned
   // (a switch back re-reads localStorage), so drop it. The next open retries,
   // and the assets already written get reaped as unreferenced.
-  if (id !== currentBoardId || content !== board) return;
+  if (id !== state.currentBoardId || content !== state.board) return;
   const ae = document.activeElement;
   let applied = 0;
   for (const [cid, next] of Object.entries(work.cards)) {
-    const was = before[cid], live = board.cards[cid];
+    const was = before[cid], live = state.board.cards[cid];
     if (!live || valueEqual(next, was) || !valueEqual(live, was)) continue;
     // focused but not yet edited: renderCard won't touch a focused field, so
     // the next keystroke would save the data URIs straight back — skip it
     const el = nodeEls.get(cid);
     if (el && ae && el.contains(ae)) continue;
-    board.cards[cid] = next;
+    state.board.cards[cid] = next;
     applied++;
   }
   if (!applied) return;
-  board.version++;
-  saveBoardContent(id, board);
-  lastContent = contentSnapshot();   // a migration is not an undoable edit
+  state.board.version++;
+  saveBoardContent(id, state.board);
+  state.lastContent = contentSnapshot();   // a migration is not an undoable edit
   touchLibrary(id);
   renderAll();
 }
@@ -1058,15 +1059,15 @@ function loadViewport(id, fallback) {
 // against the same localStorage ceiling checkStoragePressure warns about.
 function clearViewport(id) { try { localStorage.removeItem(viewportKey(id)); } catch (e) { /* ignore */ } }
 function saveViewport(id) {
-  const v = board.viewport;
+  const v = state.board.viewport;
   const payload = { x: v.x, y: v.y, zoom: v.zoom };
   // dock CHROME (which tab is active, minimized, panel width, each tab's own
   // pan/zoom) is a per-device view preference — it rides the same local key
   // and never touches board content. Which nodes are docked, and what they
   // contain, is real content now (see each owner record's `dockMembers`).
-  if (dock) {
-    payload.dock = { width: dock.width, minimized: dock.minimized, active: dock.active,
-      tabs: dock.tabs.map((t) => ({ nodeId: t.nodeId,
+  if (state.dock) {
+    payload.dock = { width: state.dock.width, minimized: state.dock.minimized, active: state.dock.active,
+      tabs: state.dock.tabs.map((t) => ({ nodeId: t.nodeId,
         x: t.viewport.x, y: t.viewport.y, zoom: t.viewport.zoom })) };
   } else {
     // No live dock is not the same as no arrangement. `dock` is null whenever
@@ -1121,7 +1122,7 @@ function loadDockChrome(id) {
 // is the whole record of "this is docked", so stripping it here would undock
 // the node on every other device that does understand the kind.
 function deriveDockTabs(prevDock) {
-  const remaining = new Set([...Object.keys(board.cards), ...Object.keys(board.iframes)]
+  const remaining = new Set([...Object.keys(state.board.cards), ...Object.keys(state.board.iframes)]
     .filter((id) => Array.isArray(getNode(id).data.dockMembers) && isDockable(id)));
   if (!remaining.size) return null;
   // Content says something IS docked but we hold no dock in memory: this is
@@ -1130,7 +1131,7 @@ function deriveDockTabs(prevDock) {
   // just on disk — read it rather than defaulting, or a recovered dock comes
   // back at zoom 1 in the wrong tab. Cheap: only reachable when a dock exists
   // in content, and idempotent for the boot callers that pass it in already.
-  if (!prevDock) prevDock = loadDockChrome(currentBoardId);
+  if (!prevDock) prevDock = loadDockChrome(state.currentBoardId);
   const tabs = [];
   if (prevDock) for (const t of prevDock.tabs) {
     if (remaining.has(t.nodeId)) { tabs.push(t); remaining.delete(t.nodeId); }
@@ -1155,7 +1156,7 @@ function migrateLegacyDockMembers(id) {
     if (!rawTabs) return false;
     let migrated = false;
     for (const t of rawTabs) {
-      const c = t && t.frameId && board.cards[t.frameId];
+      const c = t && t.frameId && state.board.cards[t.frameId];
       if (c && c.kind === 'frame' && !Array.isArray(c.dockMembers) && Array.isArray(t.members)) {
         c.dockMembers = t.members.filter((m) => typeof m === 'string');
         migrated = true;
@@ -1167,11 +1168,11 @@ function migrateLegacyDockMembers(id) {
 let vpTimer = null;
 function scheduleViewportSave() {
   clearTimeout(vpTimer);
-  vpTimer = setTimeout(() => { vpTimer = null; saveViewport(currentBoardId); }, 400);
+  vpTimer = setTimeout(() => { vpTimer = null; saveViewport(state.currentBoardId); }, 400);
 }
 function flushViewport() {
   if (vpTimer) { clearTimeout(vpTimer); vpTimer = null; }
-  saveViewport(currentBoardId);
+  saveViewport(state.currentBoardId);
 }
 
 // Returns false when the write failed — a full localStorage quota is the
@@ -1186,19 +1187,19 @@ function flushViewport() {
 // against another tab: "the last state the two of us agreed on" is exactly
 // what a three-way merge needs, and its absence is the only reason a purely
 // local divergence ever looked unmergeable. See `mergeFromOtherTab`.
-let diskState = null;
+// (held in state.diskState — see src/state.js)
 // `pre` lets a caller that already serialized the content hand it in, so the
 // cross-tab path can record the exact bytes it wrote without stringifying the
 // whole board a second time.
 // A board another tab saved in a newer schema than this build reads. This
 // tab must stop writing it (its next save would overwrite the newer copy with
 // our misreading) and stop syncing it, until a reload loads the newer build.
-let staleSchemaBoard = null;
+// (held in state.staleSchemaBoard — see src/state.js)
 function saveBoardContent(id, b, pre) {
-  if (id === staleSchemaBoard || unreadableBoards.has(id)) return false;
+  if (id === state.staleSchemaBoard || unreadableBoards.has(id)) return false;
   const raw = pre != null ? pre : JSON.stringify(contentForStore(b));
   const ok = writeKey(boardKey(id), raw);
-  if (ok && id === currentBoardId) diskState = raw;
+  if (ok && id === state.currentBoardId) state.diskState = raw;
   return ok;
 }
 
@@ -1285,14 +1286,13 @@ function pickInitialBoardId(lib) {
   return lib[0].id;
 }
 
-let saveTimer = null;
 function scheduleSave() {
   setSaveState('dirty');
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => {
     try {
-      if (!saveBoardContent(currentBoardId, board)) { setSaveState('error'); return; }
-      touchLibrary(currentBoardId);
+      if (!saveBoardContent(state.currentBoardId, state.board)) { setSaveState('error'); return; }
+      touchLibrary(state.currentBoardId);
       setSaveState('saved');
       // Drive is NOT pushed here — pushes are batched onto the sync tick
       // (syncTick, SYNC_POLL_MS) and flushed on tab-leave, so an active session
@@ -1329,9 +1329,9 @@ function commit(opts) {
   // pass is also what CLEARS docked styling when the last dock goes away —
   // unless the caller's opts.affects proves none of its ids are dock roots.
   const affects = opts && opts.affects;
-  const skipLayout = affects && affects.ids && affects.ids.every((id) => !dockRootButtons.has(id));
+  const skipLayout = affects && affects.ids && affects.ids.every((id) => !state.dockRootButtons.has(id));
   if (!skipLayout) layoutAttachments();
-  board.version++;
+  state.board.version++;
   recordUndo(opts && opts.coalesce);
   scheduleSave();
   updateEmptyState();
@@ -1345,7 +1345,7 @@ let emptyHintEl = null;
 function updateEmptyState() {
   if (!emptyHintEl) emptyHintEl = document.getElementById('empty-hint');
   if (!emptyHintEl) return;
-  const empty = !Object.keys(board.cards).length && !Object.keys(board.iframes).length;
+  const empty = !Object.keys(state.board.cards).length && !Object.keys(state.board.iframes).length;
   emptyHintEl.classList.toggle('hidden', !empty);
 }
 
@@ -1356,14 +1356,11 @@ function updateEmptyState() {
 const MAX_HISTORY = 80;
 const undoStack = [];
 const redoStack = [];
-let lastContent = null;     // last recorded content snapshot (string)
-let coalesceBase = null;    // pre-burst snapshot while a text edit is in flight
-let coalesceTimer = null;
 const undoBtn = document.getElementById('undoBtn');
 const redoBtn = document.getElementById('redoBtn');
 
 function updateHistoryButtons() {
-  if (undoBtn) undoBtn.disabled = undoStack.length === 0 && !coalesceTimer;
+  if (undoBtn) undoBtn.disabled = undoStack.length === 0 && !state.coalesceTimer;
   if (redoBtn) redoBtn.disabled = redoStack.length === 0;
 }
 // Docked-frame MEMBERSHIP (which frames, which members) lives on the frame
@@ -1372,7 +1369,7 @@ function updateHistoryButtons() {
 // Active tab, minimized state, widths and per-tab viewports are ephemeral
 // per-device arrangement (see deriveDockTabs) and never part of history.
 function contentSnapshot() {
-  return JSON.stringify({ cards: board.cards, iframes: board.iframes, connections: board.connections });
+  return JSON.stringify({ cards: state.board.cards, iframes: state.board.iframes, connections: state.board.connections });
 }
 function pushUndo(entry) {
   undoStack.push(entry);
@@ -1380,38 +1377,38 @@ function pushUndo(entry) {
   redoStack.length = 0;
 }
 function flushCoalesce() {
-  if (!coalesceTimer) return;
-  clearTimeout(coalesceTimer); coalesceTimer = null;
-  pushUndo(coalesceBase);
-  coalesceBase = null;
+  if (!state.coalesceTimer) return;
+  clearTimeout(state.coalesceTimer); state.coalesceTimer = null;
+  pushUndo(state.coalesceBase);
+  state.coalesceBase = null;
 }
 function recordUndo(coalesce) {
   const snap = contentSnapshot();
-  if (lastContent === null) { lastContent = snap; return; }  // first commit: seed baseline
-  if (snap === lastContent) return;    // nothing history-worthy (e.g. pan/zoom)
+  if (state.lastContent === null) { state.lastContent = snap; return; }  // first commit: seed baseline
+  if (snap === state.lastContent) return;    // nothing history-worthy (e.g. pan/zoom)
   if (coalesce) {
-    if (!coalesceTimer) coalesceBase = lastContent;  // remember pre-burst state
+    if (!state.coalesceTimer) state.coalesceBase = state.lastContent;  // remember pre-burst state
     // A new edit ends the redo branch NOW, not when the burst flushes: until
     // then Redo stayed live and replayed the old branch over the typing, and
     // the late flush filed the burst out of order.
     redoStack.length = 0;
-    clearTimeout(coalesceTimer);
-    coalesceTimer = setTimeout(flushCoalesce, 600);
+    clearTimeout(state.coalesceTimer);
+    state.coalesceTimer = setTimeout(flushCoalesce, 600);
   } else {
     flushCoalesce();                                          // finalize any pending text burst
-    pushUndo(lastContent);
+    pushUndo(state.lastContent);
   }
-  lastContent = snap;
+  state.lastContent = snap;
   updateHistoryButtons();
 }
 function applyContentSnapshot(snapStr) {
   const data = JSON.parse(snapStr);
-  board.cards = data.cards || {};
-  board.iframes = data.iframes || {};
-  board.connections = data.connections || {};
+  state.board.cards = data.cards || {};
+  state.board.iframes = data.iframes || {};
+  state.board.connections = data.connections || {};
   reconcileToBoard();       // derives dock from the restored cards' dockMembers
-  lastContent = snapStr;
-  board.version++;
+  state.lastContent = snapStr;
+  state.board.version++;
   scheduleSave();
   updateHistoryButtons();
 }
@@ -1425,7 +1422,7 @@ function applyHistoryEntry(entry) {
 // Would the very next ⌘Z bring `id` back? Only then may a "deleted" notice
 // offer Undo — an Undo that first reverts some later edit would be a lie.
 function undoWouldRestore(id) {
-  const snap = coalesceTimer ? coalesceBase : undoStack[undoStack.length - 1];
+  const snap = state.coalesceTimer ? state.coalesceBase : undoStack[undoStack.length - 1];
   if (!snap) return false;
   const d = JSON.parse(snap);
   return !!((d.cards && d.cards[id]) || (d.iframes && d.iframes[id]));
@@ -1472,7 +1469,7 @@ const GRID_INSET = 160;   // must match #grid's `inset: -160px` in styles.css
 
 let lastTile = 0;
 function applyViewport() {
-  const { x, y, zoom } = board.viewport;
+  const { x, y, zoom } = state.board.viewport;
   world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
   // Grid: move by transform (GPU) using the sub-tile remainder; resize only
   // when zoom changes it. Avoids a full-screen background repaint per pan.
@@ -1493,19 +1490,19 @@ function applyViewport() {
   scheduleFrameEval();   // pan/zoom can bring frames into (or out of) loadable range
 }
 
-function setSaveState(state) {
+function setSaveState(phase) {
   // only announce entering the error state — dirty/saved churn on every
   // commit would spam the live region
-  if (state === 'error' && !saveStateEl.classList.contains('error')) announce('Save failed');
-  saveStateEl.className = 'save ' + state;
+  if (phase === 'error' && !saveStateEl.classList.contains('error')) announce('Save failed');
+  saveStateEl.className = 'save ' + phase;
   saveStateEl.textContent =
-    state === 'dirty' ? 'saving…' :
-    state === 'error' ? 'save failed' : 'saved';
+    phase === 'dirty' ? 'saving…' :
+    phase === 'error' ? 'save failed' : 'saved';
 }
 
 // screen point → world coordinate (inverse of the viewport transform)
 function toWorld(screenX, screenY) {
-  const { x, y, zoom } = board.viewport;
+  const { x, y, zoom } = state.board.viewport;
   return { x: (screenX - x) / zoom, y: (screenY - y) / zoom };
 }
 
@@ -1531,14 +1528,14 @@ function endPanLayer() {
 }
 
 function zoomAround(nextZoom, cx, cy) {
-  const zoom = board.viewport.zoom;
+  const zoom = state.board.viewport.zoom;
   const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
   if (next === zoom) return;
   endPanLayer();                 // never composite while scaling — keep zoom crisp
   const w = toWorld(cx, cy);
-  board.viewport.zoom = next;
-  board.viewport.x = cx - w.x * next;
-  board.viewport.y = cy - w.y * next;
+  state.board.viewport.zoom = next;
+  state.board.viewport.x = cx - w.x * next;
+  state.board.viewport.y = cy - w.y * next;
   applyViewport();
   commit({ viewportOnly: true });
 }
@@ -1575,8 +1572,8 @@ const connsByNode = new Map();
 // plain object `constructor` or `toString` would "exist" — never marked
 // broken, and a dead end when followed.
 function getNode(id) {
-  if (Object.hasOwn(board.cards, id) && board.cards[id])     return { type: 'card',   data: board.cards[id] };
-  if (Object.hasOwn(board.iframes, id) && board.iframes[id]) return { type: 'iframe', data: board.iframes[id] };
+  if (Object.hasOwn(state.board.cards, id) && state.board.cards[id])     return { type: 'card',   data: state.board.cards[id] };
+  if (Object.hasOwn(state.board.iframes, id) && state.board.iframes[id]) return { type: 'iframe', data: state.board.iframes[id] };
   return null;
 }
 
@@ -1586,7 +1583,7 @@ function getNode(id) {
 // offsetWidth read lands between the drag's own style writes and forces a
 // synchronous layout per mover per frame. Lazy — a miss falls through to a
 // live read (nodes can hydrate mid-drag) and caches it for the gesture.
-let dragSizeCache = null;   // Map id → {w, h} for the drag's duration
+// (held in state.dragSizeCache — see src/state.js)
 function nodeGeom(id) {
   const el = nodeEls.get(id);
   const n = getNode(id);
@@ -1602,9 +1599,9 @@ function nodeGeom(id) {
   // ARCHITECTURE.md → Pinned nodes, and do NOT re-add per-system special
   // cases for docked items.
   if (isDockItem(id)) return null;
-  if (dragSizeCache) {
-    let s = dragSizeCache.get(id);
-    if (!s) dragSizeCache.set(id, (s = { w: el.offsetWidth, h: el.offsetHeight }));
+  if (state.dragSizeCache) {
+    let s = state.dragSizeCache.get(id);
+    if (!s) state.dragSizeCache.set(id, (s = { w: el.offsetWidth, h: el.offsetHeight }));
     return { x: n.data.x, y: n.data.y, w: s.w, h: s.h };
   }
   return { x: n.data.x, y: n.data.y, w: el.offsetWidth, h: el.offsetHeight };
@@ -1621,7 +1618,7 @@ function newId(prefix) {
   do {
     id = prefix + (idCounter++).toString(36) + '_' + (performance.now() | 0).toString(36) +
          Math.random().toString(36).slice(2, 6);
-  } while (board.cards[id] || board.iframes[id] || board.connections[id]);
+  } while (state.board.cards[id] || state.board.iframes[id] || state.board.connections[id]);
   return id;
 }
 
@@ -1629,13 +1626,12 @@ function newId(prefix) {
 //  SELECTION — a set of nodes, or a single connection
 // ════════════════════════════════════════════════════════
 const selectedNodes = new Set();   // node ids
-let selectedConn = null;           // connection id, or null
 // root id → its docked buttons' ids. layoutAttachments already computes this
 // exact map every commit/reconcile (the only points attachedTo can change),
 // so markNode reuses it instead of rescanning board.cards per call — a
 // marquee drag calls markNode once per newly (de)selected node per pointer
 // move, which was O(changed × cards) before this cache.
-let dockRootButtons = new Map();
+// (held in state.dockRootButtons — see src/state.js)
 
 function markNode(id, on) {
   const el = nodeEls.get(id);
@@ -1643,7 +1639,7 @@ function markNode(id, on) {
   // a selected root lights up its docked buttons too — they move as one,
   // so they should read as one (visual only: NOT in selectedNodes, or a
   // delete would cascade instead of orphaning)
-  const kids = dockRootButtons.get(id);
+  const kids = state.dockRootButtons.get(id);
   if (kids) for (const bid of kids) {
     const bel = nodeEls.get(bid);
     if (bel) bel.classList.toggle('co-selected', on);
@@ -1656,8 +1652,8 @@ function markConn(id, on) {
   entry.labelEl.classList.toggle('selected', on);
 }
 function deselectConn() {
-  if (selectedConn) markConn(selectedConn, false);
-  selectedConn = null;
+  if (state.selectedConn) markConn(state.selectedConn, false);
+  state.selectedConn = null;
 }
 function clearSelection() {
   for (const id of selectedNodes) markNode(id, false);
@@ -1697,7 +1693,7 @@ function setSelection(ids) {
 function selectConn(id) {
   clearSelection();
   if (!connEls.has(id)) return;
-  selectedConn = id;
+  state.selectedConn = id;
   markConn(id, true);
 }
 // A connection is a valid keyboard target only when its <g> exists and
@@ -1716,25 +1712,25 @@ function connVisible(id) {
 // invalidation is needed.
 let connCycleFrom = null;
 function cycleNodeConnections(dir) {
-  if (!selectedConn) {
+  if (!state.selectedConn) {
     if (selectedNodes.size !== 1) return;    // need exactly one node to start
     connCycleFrom = [...selectedNodes][0];
   } else if (!connCycleFrom || !getNode(connCycleFrom)) {
-    const c = board.connections[selectedConn];   // mid-cycle but anchor lost
+    const c = state.board.connections[state.selectedConn];   // mid-cycle but anchor lost
     connCycleFrom = c ? c.from : null;
   }
   if (!connCycleFrom) return;
   const set = connsByNode.get(connCycleFrom);
   const ids = (set ? [...set] : []).filter(connVisible).sort();
   if (!ids.length) { announce('No connections on this item'); return; }
-  const cur = selectedConn ? ids.indexOf(selectedConn) : -1;
+  const cur = state.selectedConn ? ids.indexOf(state.selectedConn) : -1;
   // fresh start (nothing highlighted yet): forward lands on the first arrow,
   // backward on the last — so Shift+E from the node reaches the end directly
   const next = cur === -1
     ? ids[dir < 0 ? ids.length - 1 : 0]
     : ids[(cur + dir + ids.length) % ids.length];
   selectConn(next);
-  const c = board.connections[next];
+  const c = state.board.connections[next];
   const other = c.from === connCycleFrom ? c.to : c.from;
   announce(`Connection to ${nodeTitle(other)}${c.label ? ', ' + c.label : ''}. `
     + `${ids.indexOf(next) + 1} of ${ids.length}. Enter to label, Delete to remove.`);
@@ -1778,7 +1774,7 @@ function startNodeDrag(id, el, e) {
   // contents also carries whatever sits fully inside it right now
   const carried = new Set(selectedNodes);
   // A docked frame can't carry anything, so drop those owners before expanding…
-  if (dock) for (const t of dock.tabs) carried.delete(t.nodeId);
+  if (state.dock) for (const t of state.dock.tabs) carried.delete(t.nodeId);
   for (const nid of [...carried]) {
     const n = getNode(nid);
     if (n && n.data.kind === 'frame' && n.data.moveContents) {
@@ -1801,7 +1797,7 @@ function startNodeDrag(id, el, e) {
   let moved = false;
   let dragCtx = pointerCtx(e.clientX, e.clientY);
   movers.forEach((m) => m.el.classList.add('dragging'));
-  dragSizeCache = new Map();    // sizes are frozen for the gesture — see nodeGeom
+  state.dragSizeCache = new Map();    // sizes are frozen for the gesture — see nodeGeom
   const moverIds = movers.map((m) => m.nid);
 
   // a single dragged free button can dock: track the zone under it live.
@@ -1854,7 +1850,7 @@ function startNodeDrag(id, el, e) {
   };
   const onUp = (ev) => {
     if (ev.pointerId !== pid) return;
-    dragSizeCache = null;   // before the drop acts: docking/committing can resize
+    state.dragSizeCache = null;   // before the drop acts: docking/committing can resize
     movers.forEach((m) => m.el.classList.remove('dragging'));
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
@@ -1865,7 +1861,7 @@ function startNodeDrag(id, el, e) {
     // the panel is a free work surface (membership is sticky, so nothing
     // needs to sit inside the frame's rect): released over the panel →
     // join the active tab right where it landed; over the canvas → leave
-    if (moved && dock) {
+    if (moved && state.dock) {
       if (pointerCtx(ev.clientX, ev.clientY) === 'dock') addToDockTab(movers.map((m) => m.nid));
       else removeFromDock(movers.map((m) => m.nid));
     }
@@ -2079,8 +2075,8 @@ const colorFilter = new Set();          // active palette keys; empty = show all
 
 function colorsInUse() {
   const used = new Set();
-  for (const n of Object.values(board.cards)) if (n.color) used.add(n.color);
-  for (const n of Object.values(board.iframes)) if (n.color) used.add(n.color);
+  for (const n of Object.values(state.board.cards)) if (n.color) used.add(n.color);
+  for (const n of Object.values(state.board.iframes)) if (n.color) used.add(n.color);
   return used;
 }
 
@@ -2093,7 +2089,7 @@ function applyColorFilter() {
     return !active || (n && colorFilter.has(n.data.color));
   };
   for (const [id, el] of nodeEls) el.classList.toggle('filtered-out', !keep(id));
-  for (const [cid, c] of Object.entries(board.connections)) {
+  for (const [cid, c] of Object.entries(state.board.connections)) {
     const entry = connEls.get(cid);
     if (!entry) continue;
     const dim = active && !keep(c.from) && !keep(c.to);
@@ -2155,7 +2151,7 @@ function refreshColorFilter() {
 }
 
 function renderCard(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data) return;
   // Buttons, frames and images live in the cards collection (so they
   // merge/undo/copy like any card) but render and behave as their own types.
@@ -2227,8 +2223,8 @@ function wireCard(id, el) {
 
   // Title: double-click to rename (shared with iframe titles); Enter → body.
   makeRenamable(titleEl, {
-    onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
-    onCommit: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit(); },
+    onInput: (v) => { if (!state.board.cards[id]) return; state.board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+    onCommit: (v) => { if (!state.board.cards[id]) return; state.board.cards[id].title = v; commit(); },
     onEnter: () => bodyEl.focus(),
   });
   bodyEl.addEventListener('input', () => saveCardBody(id, bodyEl));
@@ -2250,7 +2246,7 @@ function wireCard(id, el) {
   // rich-text editing: floating toolbar on focus.
   bodyEl.addEventListener('focus', () => {
     closeNodePickerForOtherCard(id);   // a picker opened for one card must never act on another
-    activeBody = { id, el: bodyEl };
+    state.activeBody = { id, el: bodyEl };
     showTextToolbar(el);
   });
   bodyEl.addEventListener('blur', () => { setTimeout(hideTextToolbarIfIdle, 150); });
@@ -2279,7 +2275,7 @@ function wireCard(id, el) {
 // docking it with a second one made ⌘Z first move it out onto the canvas.
 function createCard(worldX, worldY, opts) {
   const id = newId('c_');
-  board.cards[id] = { x: Math.round(worldX), y: Math.round(worldY), title: '', body: '' };
+  state.board.cards[id] = { x: Math.round(worldX), y: Math.round(worldY), title: '', body: '' };
   if (opts && opts.intoDock) addToDockTab([id]);
   commit();
   const el = renderCard(id);
@@ -2295,7 +2291,7 @@ function createCard(worldX, worldY, opts) {
 //  action?: { type:'node'|'url', target } }.
 // ════════════════════════════════════════════════════════
 function renderButton(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   let el = nodeEls.get(id);
   if (!el) {
     el = document.createElement('div');
@@ -2336,7 +2332,7 @@ function wireButton(id, el) {
     if (labelEl.isContentEditable) return;
     // docked: the button is part of its assembly — drag the whole thing by
     // its root (Detach lives in the right-click menu)
-    const d = board.cards[id];
+    const d = state.board.cards[id];
     const rootId = d.attachedTo ? dockRoot(id) : null;
     const rootEl = rootId && rootId !== id && nodeEls.get(rootId);
     if (rootEl) startNodeDrag(rootId, rootEl, e);
@@ -2359,10 +2355,10 @@ function wireButton(id, el) {
   labelEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); labelEl.blur(); }
   });
-  labelEl.addEventListener('input', () => { board.cards[id].title = labelEl.textContent; commit({ coalesce: true, affects: { ids: [id], color: false } }); });
+  labelEl.addEventListener('input', () => { state.board.cards[id].title = labelEl.textContent; commit({ coalesce: true, affects: { ids: [id], color: false } }); });
   labelEl.addEventListener('blur', () => {
     labelEl.removeAttribute('contenteditable');
-    const d = board.cards[id];
+    const d = state.board.cards[id];
     if (!d) return;
     d.title = labelEl.textContent.trim();
     renderButton(id);
@@ -2371,7 +2367,7 @@ function wireButton(id, el) {
 }
 
 function runButtonAction(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data || data.kind !== 'button') return;
   const a = data.action;
   // no link yet (or the target item was deleted): configure instead
@@ -2407,7 +2403,7 @@ function actionLabel(action) {
 }
 
 function setButtonAction(id, action) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data || data.kind !== 'button') return;
   if (action) data.action = action; else delete data.action;
   // Adopt the target's name, but only over the stock one — never over a name
@@ -2424,7 +2420,7 @@ function setButtonAction(id, action) {
 
 function createButton(worldX, worldY, opts) {   // opts: see createCard
   const id = newId('c_');
-  board.cards[id] = { kind: 'button', x: Math.round(worldX), y: Math.round(worldY), title: BUTTON_DEFAULT_TITLE };
+  state.board.cards[id] = { kind: 'button', x: Math.round(worldX), y: Math.round(worldY), title: BUTTON_DEFAULT_TITLE };
   if (opts && opts.intoDock) addToDockTab([id]);
   commit();
   renderCard(id);
@@ -2471,7 +2467,7 @@ function dockRoot(id) {
 // or a colour change would skip it until it happened to hydrate.
 function withDockedButtons(ids) {
   const out = new Set(ids);
-  for (const [bid, c] of Object.entries(board.cards)) {
+  for (const [bid, c] of Object.entries(state.board.cards)) {
     if (c.kind !== 'button' || !c.attachedTo || out.has(bid)) continue;
     if (out.has(dockRoot(bid))) out.add(bid);
   }
@@ -2493,8 +2489,8 @@ function setDockClasses(bel, kind, first, last) {
 // derived position rides the same undo step and save as the change itself.
 function layoutAttachments() {
   const byRoot = new Map();
-  dockRootButtons = byRoot;   // published for markNode's co-select lookup
-  for (const [bid, c] of Object.entries(board.cards)) {
+  state.dockRootButtons = byRoot;   // published for markNode's co-select lookup
+  for (const [bid, c] of Object.entries(state.board.cards)) {
     if (c.kind !== 'button') continue;
     const bel = nodeEls.get(bid);
     if (!bel) continue;
@@ -2518,7 +2514,7 @@ function layoutAttachments() {
 // (layoutAttachmentsFor) instead of scanning every card on the board.
 function layoutRoot(rid, bids) {
   bids.sort((a, b) =>
-    ((board.cards[a].attachOrder || 0) - (board.cards[b].attachOrder || 0)) ||
+    ((state.board.cards[a].attachOrder || 0) - (state.board.cards[b].attachOrder || 0)) ||
     (a < b ? -1 : 1));
   const t = getNode(rid);
   const tel = nodeEls.get(rid);
@@ -2553,7 +2549,7 @@ function layoutRoot(rid, bids) {
     tel.classList.add('has-dock');
     const width = (tel.offsetWidth + (bids.length - 1)) / bids.length;
     bids.forEach((bid, i) => {
-      const d = board.cards[bid];
+      const d = state.board.cards[bid];
       const bel = nodeEls.get(bid);
       bel.style.width = width + 'px';
       d.x = Math.round(t.data.x + i * (width - 1));
@@ -2582,7 +2578,7 @@ function layoutRoot(rid, bids) {
       y = t.data.y;
     }
     bids.forEach((bid, i) => {
-      const d = board.cards[bid];
+      const d = state.board.cards[bid];
       const bel = nodeEls.get(bid);
       bel.style.width = '';
       // quarter-pixel, not whole-pixel: the tab's edges sit at fractional
@@ -2607,7 +2603,7 @@ function layoutRoot(rid, bids) {
 // pointerdown), so every moving assembly's root is in `ids`.
 function layoutAttachmentsFor(ids) {
   for (const id of ids) {
-    const bids = dockRootButtons.get(id);
+    const bids = state.dockRootButtons.get(id);
     if (bids) layoutRoot(id, bids.slice());   // slice: layoutRoot sorts in place
   }
 }
@@ -2623,7 +2619,7 @@ function buildSnapCandidates(buttonId) {
   const group = dockMembers.get(buttonId);
   const countDocked = (tid) => {
     let n = 0;
-    for (const c of Object.values(board.cards)) {
+    for (const c of Object.values(state.board.cards)) {
       if (c.kind === 'button' && c.attachedTo === tid) n++;
     }
     return n;
@@ -2634,7 +2630,7 @@ function buildSnapCandidates(buttonId) {
   const chainSize = 1 + countDocked(buttonId);
   const trayFull = (tid) => countDocked(tid) + chainSize > DOCK_TRAY_MAX;
   const primary = [];   // frames + card trays, in original scan order
-  for (const [tid, c] of Object.entries(board.cards)) {
+  for (const [tid, c] of Object.entries(state.board.cards)) {
     if (tid === buttonId || c.kind === 'button') continue;
     if (dockMembers.get(tid) !== group) continue;   // snap within one window/tab
     // a docked frame is stowed chrome: hidden, but its element keeps its box
@@ -2648,7 +2644,7 @@ function buildSnapCandidates(buttonId) {
       const r = nodeEls.get(tid).querySelector('.frame-tab').getBoundingClientRect();
       const p = ctxToWorld(tctx, r.right, r.top);
       let end = { x: p.x, y: p.y, h: r.height / ctxViewport(tctx).zoom };
-      for (const [bid, bc] of Object.entries(board.cards)) {
+      for (const [bid, bc] of Object.entries(state.board.cards)) {
         if (bc.kind !== 'button' || bc.attachedTo !== tid || bid === buttonId) continue;
         const bg = nodeGeom(bid);
         if (bg && bg.x + bg.w > end.x) end = { x: bg.x + bg.w, y: bg.y, h: bg.h };
@@ -2659,7 +2655,7 @@ function buildSnapCandidates(buttonId) {
     }
   }
   const chains = [];
-  for (const [tid, c] of Object.entries(board.cards)) {
+  for (const [tid, c] of Object.entries(state.board.cards)) {
     if (tid === buttonId || c.kind !== 'button') continue;
     if (dockMembers.get(tid) !== group) continue;
     const root = dockRoot(tid);
@@ -2695,7 +2691,7 @@ function findSnapTarget(buttonId, candidates) {
 }
 
 function attachButton(buttonId, targetId) {
-  const d = board.cards[buttonId];
+  const d = state.board.cards[buttonId];
   if (!d || d.kind !== 'button') return;
   // dropping on a docked button appends to its row: chains stay flat
   // (attachedTo always points at a root) so merges can't weave a cycle
@@ -2703,7 +2699,7 @@ function attachButton(buttonId, targetId) {
   if (t && t.data.kind === 'button' && t.data.attachedTo) targetId = dockRoot(targetId);
   if (!targetId || targetId === buttonId || !getNode(targetId)) return;
   let order = 0;
-  for (const c of Object.values(board.cards)) {
+  for (const c of Object.values(state.board.cards)) {
     if (c.kind === 'button' && c.attachedTo === targetId) {
       order = Math.max(order, c.attachOrder || 0);
     }
@@ -2711,7 +2707,7 @@ function attachButton(buttonId, targetId) {
   d.attachedTo = targetId;
   d.attachOrder = ++order;
   // if the dropped button headed its own chain, its row joins the new root
-  const kids = Object.entries(board.cards)
+  const kids = Object.entries(state.board.cards)
     .filter(([kid, c]) => kid !== buttonId && c.kind === 'button' && c.attachedTo === buttonId)
     .sort((a, b) => ((a[1].attachOrder || 0) - (b[1].attachOrder || 0)) || (a[0] < b[0] ? -1 : 1));
   for (const [, c] of kids) {
@@ -2722,7 +2718,7 @@ function attachButton(buttonId, targetId) {
 }
 
 function detachButton(buttonId) {
-  const d = board.cards[buttonId];
+  const d = state.board.cards[buttonId];
   if (!d || !d.attachedTo) return;
   delete d.attachedTo;
   delete d.attachOrder;
@@ -2737,7 +2733,7 @@ function detachButton(buttonId) {
 // duplicate/paste; otherwise the copy would snap back to the original.
 function remapAttachments(idMap) {
   for (const nid of Object.values(idMap)) {
-    const d = board.cards[nid];
+    const d = state.board.cards[nid];
     if (!d || !d.attachedTo) continue;
     if (idMap[d.attachedTo]) d.attachedTo = idMap[d.attachedTo];
     else { delete d.attachedTo; delete d.attachOrder; }
@@ -2760,30 +2756,30 @@ const PINNABLE_KINDS = new Set(['button']);   // widen deliberately, kind by kin
 const pinDock = document.getElementById('pin-dock');
 
 function isPinned(id) {
-  const c = board.cards[id];
+  const c = state.board.cards[id];
   return !!(c && c.pinned && PINNABLE_KINDS.has(c.kind));
 }
 function pinnedIds() {
-  return Object.keys(board.cards).filter(isPinned)
-    .sort((a, b) => board.cards[a].pinned - board.cards[b].pinned);
+  return Object.keys(state.board.cards).filter(isPinned)
+    .sort((a, b) => state.board.cards[a].pinned - state.board.cards[b].pinned);
 }
 // Strip stale flags from kinds that have left the allowlist. isPinned()
 // already ignores them (the node renders at its stored x/y like any other),
 // so this is pure data hygiene — run when a board's content is (re)loaded.
 function healPins() {
   let changed = false;
-  for (const c of Object.values(board.cards)) {
+  for (const c of Object.values(state.board.cards)) {
     if (c.pinned && !PINNABLE_KINDS.has(c.kind)) { delete c.pinned; changed = true; }
   }
   if (changed) commit();
 }
 function pinNode(id) {
-  const d = board.cards[id];
+  const d = state.board.cards[id];
   if (!d || !PINNABLE_KINDS.has(d.kind) || d.pinned) return;
   if (d.attachedTo) { delete d.attachedTo; delete d.attachOrder; }  // pin beats dock
   // A chain's root leaving the canvas frees its followers where they stand;
   // left attached, they'd look free yet follow the chip wherever it unpins.
-  for (const c of Object.values(board.cards)) {
+  for (const c of Object.values(state.board.cards)) {
     if (c.attachedTo === id) { delete c.attachedTo; delete c.attachOrder; }
   }
   d.pinned = Date.now();                     // doubles as the dock sort order
@@ -2797,14 +2793,14 @@ function pinNode(id) {
   renderPinDock();
 }
 function unpinNode(id) {
-  const d = board.cards[id];
+  const d = state.board.cards[id];
   if (!d || !d.pinned) return;
   delete d.pinned;
   // drop it mid-view so the release is visible (its old spot may be far off)
   const r = visibleRect();
-  const z = board.viewport.zoom;
-  d.x = Math.round((r.x + r.w / 2 - board.viewport.x) / z - 60);
-  d.y = Math.round((r.y + r.h / 2 - board.viewport.y) / z - 16);
+  const z = state.board.viewport.zoom;
+  d.x = Math.round((r.x + r.w / 2 - state.board.viewport.x) / z - 60);
+  d.y = Math.round((r.y + r.h / 2 - state.board.viewport.y) / z - 16);
   renderCard(id);
   redrawConnectionsFor(id);
   selectNode(id);
@@ -2817,7 +2813,7 @@ function renderPinDock() {
   pinDock.classList.toggle('hidden', !ids.length);
   pinDock.innerHTML = '';
   for (const id of ids) {
-    const d = board.cards[id];
+    const d = state.board.cards[id];
     // same skin as the canvas button — identical markup and classes, so
     // color coding, the icon disc, hover/press all come from .btn-node CSS.
     // Only the behaviors differ: no ports, no drag, chrome-local events.
@@ -2837,7 +2833,7 @@ function renderPinDock() {
     makeRenamable(labelEl, {
       viaDblclick: false,
       onCommit: (text) => {
-        const c = board.cards[id];
+        const c = state.board.cards[id];
         if (!c) return;
         c.title = text;
         commit();
@@ -2868,7 +2864,7 @@ function renderPinDock() {
 // canvas context menu and the chip menu, so the two can't drift.
 // labelEl: where Rename edits in place.
 function buttonMenuItems(id, labelEl) {
-  const d = board.cards[id];
+  const d = state.board.cards[id];
   const configured = d.action && d.action.target;
   const items = [];
   items.push({ label: 'Rename', action: () => beginRename(labelEl) });
@@ -2889,7 +2885,7 @@ pinDock.addEventListener('pointerdown', (e) => {
     x, y,
     t: setTimeout(() => {
       chipPress = null;
-      squelchClickUntil = performance.now() + 400;
+      state.squelchClickUntil = performance.now() + 400;
       chip.dispatchEvent(new MouseEvent('contextmenu', { clientX: x, clientY: y, bubbles: true, cancelable: true }));
     }, 500),
   };
@@ -2946,12 +2942,11 @@ dockWorld.appendChild(dockSvg);   // url(#…) marker refs resolve document-wide
 // visible in the panel, the rest keep their elements hidden-but-measurable
 // (.dock-stowed uses visibility, not display, so geometry consumers keep
 // working). Each tab remembers its own viewport.
-let dock = null;                  // { width, minimized, active, tabs: [{nodeId, viewport}] } | null
 const dockMembers = new Map();    // node id → owner id of the tab holding it
 const inDock = (id) => dockMembers.has(id);
-const inActiveDock = (id) => !!dock && dockMembers.get(id) === dock.active;
-const isDockTab = (id) => !!dock && dock.tabs.some((t) => t.nodeId === id);
-const activeDockTab = () => dock && dock.tabs.find((t) => t.nodeId === dock.active);
+const inActiveDock = (id) => !!state.dock && dockMembers.get(id) === state.dock.active;
+const isDockTab = (id) => !!state.dock && state.dock.tabs.some((t) => t.nodeId === id);
+const activeDockTab = () => state.dock && state.dock.tabs.find((t) => t.nodeId === state.dock.active);
 // Where this node's element belongs right now. An item tab's occupants leave
 // the world entirely: the owner fills #dock-item and its button tray sits in
 // #dock-item-tray, both laid out by flexbox rather than by x/y.
@@ -2988,7 +2983,7 @@ const isRegionTab = (id) => isDockTab(id) && dockOwnsRegion(id);
 const isDockItem = (id) => inDock(id) && !dockOwnsRegion(dockMembers.get(id));
 // Is the panel showing an item right now? (What the panel's own chrome and
 // its pan/zoom/marquee handlers ask.)
-const dockItemShowing = () => !!dock && !dock.minimized && !dockOwnsRegion(dock.active);
+const dockItemShowing = () => !!state.dock && !state.dock.minimized && !dockOwnsRegion(state.dock.active);
 // What a tab actually shows. An item tab's owner is its own first member —
 // the single fact that makes the whole exclusive-render model (reparenting,
 // stowing, hydration, delete, undo) treat it like any other occupant of the
@@ -3002,7 +2997,7 @@ function tabMembers(ownerId) {
 // ── Shared-world coordinate plumbing ──
 // ctx is 'main' or 'dock'. Both map to the SAME world units; only the
 // origin (panel offset) and viewport transform differ.
-function ctxViewport(ctx) { return ctx === 'dock' ? activeDockTab().viewport : board.viewport; }
+function ctxViewport(ctx) { return ctx === 'dock' ? activeDockTab().viewport : state.board.viewport; }
 function ctxOrigin(ctx) {
   if (ctx !== 'dock') return { x: 0, y: 0 };
   const r = dockViewport.getBoundingClientRect();
@@ -3029,7 +3024,7 @@ function pointerCtx(cx, cy) {
   // a drop target while one is showing — same answer as a minimized panel.
   // Without this a card dragged over the panel would join a tab that renders
   // nothing but its own owner, and vanish.
-  if (!dock || dock.minimized || dockItemShowing()) return 'main';
+  if (!state.dock || state.dock.minimized || dockItemShowing()) return 'main';
   const inRect = (r) => cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
   return inRect(dockPanel.getBoundingClientRect()) ||
          inRect(dockResizer.getBoundingClientRect()) ? 'dock' : 'main';
@@ -3051,7 +3046,7 @@ function applyDockViewport() {
 // has one: an item tab's node is laid out by the panel, so its x/y are a
 // parked canvas position and its measured box is the panel's width.
 function dockRegionRect(ownerId) {
-  const oid = ownerId || (dock && dock.active);
+  const oid = ownerId || (state.dock && state.dock.active);
   const d = oid && dockOwnsRegion(oid) && getNode(oid);
   return d ? { x: d.data.x, y: d.data.y, w: d.data.w, h: d.data.h } : null;
 }
@@ -3087,11 +3082,11 @@ function dockRegionRect(ownerId) {
 // that is an edit to SYNCED content made outside commit(), so the pull path
 // still has to version it (see applyPulledBoard).
 function recomputeDockMembers() {
-  if (!dock && !dockMembers.size) return false;
+  if (!state.dock && !dockMembers.size) return false;
   const before = new Map(dockMembers);
   dockMembers.clear();
-  if (dock) {
-    for (const t of dock.tabs) {
+  if (state.dock) {
+    for (const t of state.dock.tabs) {
       const on = getNode(t.nodeId);
       const fd = on && on.data;
       // An item tab's owner is its own member and can't be filtered out of
@@ -3112,7 +3107,7 @@ function recomputeDockMembers() {
     // stow with it, and the tray under a docked CARD, which is the whole
     // reason a node tab's owner is an ordinary member: its buttons find it
     // in this map and follow it into the panel with no special case.
-    for (const [bid, c] of Object.entries(board.cards)) {
+    for (const [bid, c] of Object.entries(state.board.cards)) {
       if (c.kind !== 'button' || !c.attachedTo) continue;
       const root = dockRoot(bid);
       if (dockMembers.has(root)) dockMembers.set(bid, dockMembers.get(root));
@@ -3129,7 +3124,7 @@ function recomputeDockMembers() {
     const el = nodeEls.get(id);
     if (el) {
       if (el.parentElement !== worldFor(id)) {
-        if (board.iframes[id]) markIframeReloading(el);   // the move refetches the page
+        if (state.board.iframes[id]) markIframeReloading(el);   // the move refetches the page
         worldFor(id).appendChild(el);
       }
       if (!dockMembers.has(id)) el.classList.remove('dock-stowed');   // back to the canvas
@@ -3150,8 +3145,8 @@ function recomputeDockMembers() {
 // Membership is real content now — pure mutators; every call site commits
 // (some as their own gesture, some folded into a bigger one like paste/dup).
 function addToDockTab(ids, fid) {
-  if (!dock) return;
-  const target = fid || dock.active;
+  if (!state.dock) return;
+  const target = fid || state.dock.active;
   const n = getNode(target);
   const c = n && n.data;
   if (!c || !Array.isArray(c.dockMembers)) return;
@@ -3165,9 +3160,9 @@ function addToDockTab(ids, fid) {
   for (const id of ids) if (!c.dockMembers.includes(id) && !isDockTab(id) && !isPinned(id)) c.dockMembers.push(id);
 }
 function removeFromDock(ids) {
-  if (!dock) return;
+  if (!state.dock) return;
   const drop = new Set(ids);
-  for (const t of dock.tabs) {
+  for (const t of state.dock.tabs) {
     const n = getNode(t.nodeId);
     const c = n && n.data;
     if (c && Array.isArray(c.dockMembers)) c.dockMembers = c.dockMembers.filter((id) => !drop.has(id));
@@ -3178,7 +3173,7 @@ function removeFromDock(ids) {
 function refreshDockStow() {
   for (const [id, fid] of dockMembers) {
     const el = nodeEls.get(id);
-    if (el) el.classList.toggle('dock-stowed', !dock || fid !== dock.active);
+    if (el) el.classList.toggle('dock-stowed', !state.dock || fid !== state.dock.active);
   }
 }
 
@@ -3207,7 +3202,7 @@ function openDockTabMenu(e, fid) {
     items.push({
       label: (isHome ? '✓ ' : '') + 'Use as default view',
       action: () => {
-        for (const c of Object.values(board.cards)) if (c.kind === 'frame') delete c.homeView;
+        for (const c of Object.values(state.board.cards)) if (c.kind === 'frame') delete c.homeView;
         if (!isHome) d.homeView = true;
         commit();
       },
@@ -3221,10 +3216,10 @@ function openDockTabMenu(e, fid) {
   openContextMenu(e.clientX, e.clientY, items);
 }
 function syncDockPanel() {
-  const open = !!dock;
-  dockPanel.classList.toggle('hidden', !open || dock.minimized);
+  const open = !!state.dock;
+  dockPanel.classList.toggle('hidden', !open || state.dock.minimized);
   dockRail.classList.toggle('hidden', !open);
-  document.body.classList.toggle('docked', open && !dock.minimized);
+  document.body.classList.toggle('docked', open && !state.dock.minimized);
   // canvas ghosts: a docked REGION is stowed entirely off the board view.
   // A node tab's owner is never given this class — it has no region to
   // anchor, so it renders in the panel as its own member instead.
@@ -3232,7 +3227,7 @@ function syncDockPanel() {
     if (!isDockTab(el.dataset.id)) el.classList.remove('frame-docked');
   }
   if (!open) { dockRail.innerHTML = ''; return; }
-  for (const t of dock.tabs) {
+  for (const t of state.dock.tabs) {
     const el = isRegionTab(t.nodeId) && nodeEls.get(t.nodeId);
     if (el) el.classList.add('frame-docked');
   }
@@ -3241,21 +3236,21 @@ function syncDockPanel() {
   // itself. This whole header stands down for an item (its node's own title
   // row is the one row), so its buttons only ever serve a region: Fit needs a
   // camera, and the link button stands in for a title tab stowed off canvas.
-  const region = dockOwnsRegion(dock.active);
+  const region = dockOwnsRegion(state.dock.active);
   dockPanel.classList.toggle('item-mode', !region);
   dockFitBtn.classList.toggle('hidden', !region);
   dockLinkBtn.classList.toggle('hidden', !region);
-  document.documentElement.style.setProperty('--dock-w', dock.width + 'px');
+  document.documentElement.style.setProperty('--dock-w', state.dock.width + 'px');
   // the panel wears the active owner's color the way canvas nodes do:
   // tinted border + header wash, plain white text
-  if (document.activeElement !== dockActiveName) dockActiveName.textContent = nodeTitle(dock.active);
-  applyNodeColor(dockPanel, color(dock.active));
+  if (document.activeElement !== dockActiveName) dockActiveName.textContent = nodeTitle(state.dock.active);
+  applyNodeColor(dockPanel, color(state.dock.active));
   // edge rail: one vertical tab per docked node, in that node's color
   dockRail.innerHTML = '';
-  for (const t of dock.tabs) {
+  for (const t of state.dock.tabs) {
     const b = document.createElement('button');
     b.type = 'button';
-    const active = t.nodeId === dock.active && !dock.minimized;
+    const active = t.nodeId === state.dock.active && !state.dock.minimized;
     b.className = 'dock-rail-tab' + (active ? ' active' : '');
     b.textContent = nodeTitle(t.nodeId);
     b.title = nodeTitle(t.nodeId);
@@ -3265,8 +3260,8 @@ function syncDockPanel() {
     b.setAttribute('aria-selected', active ? 'true' : 'false');
     applyNodeColor(b, color(t.nodeId));
     b.addEventListener('click', () => {
-      if (dock.minimized) { setDockMinimized(false); setActiveDockTab(t.nodeId); }
-      else if (dock.active === t.nodeId) setDockMinimized(true);   // toggle away
+      if (state.dock.minimized) { setDockMinimized(false); setActiveDockTab(t.nodeId); }
+      else if (state.dock.active === t.nodeId) setDockMinimized(true);   // toggle away
       else setActiveDockTab(t.nodeId);
     });
     b.addEventListener('contextmenu', (e) => openDockTabMenu(e, t.nodeId));
@@ -3274,8 +3269,8 @@ function syncDockPanel() {
   }
 }
 function setActiveDockTab(fid) {
-  if (!dock || dock.active === fid || !dock.tabs.some((t) => t.nodeId === fid)) return;
-  dock.active = fid;
+  if (!state.dock || state.dock.active === fid || !state.dock.tabs.some((t) => t.nodeId === fid)) return;
+  state.dock.active = fid;
   refreshDockStow();
   for (const cid of connEls.keys()) drawConnection(cid);   // stowed arrows follow
   applyDockViewport();
@@ -3291,7 +3286,7 @@ function setActiveDockTab(fid) {
 function dockFitRegion() {
   const fr = dockRegionRect();   // null for an item tab — it always fills the panel
   const t = activeDockTab();
-  if (!fr || !t || dock.minimized) return;
+  if (!fr || !t || state.dock.minimized) return;
   const r = dockViewport.getBoundingClientRect();
   if (!r.width || !r.height) return;
   const pad = 16;
@@ -3320,7 +3315,7 @@ function dockNode(nodeId) {
   if (dockOwnsRegion(nodeId)) {
     for (const id of nodeEls.keys()) {
       if (id === nodeId || isDockTab(id) || isPinned(id) || inDock(id)) continue;
-      const c = board.cards[id];
+      const c = state.board.cards[id];
       if (c && c.kind === 'button' && c.attachedTo) continue;   // rides with its root
       const g = nodeGeom(id);
       if (!g) continue;
@@ -3332,9 +3327,9 @@ function dockNode(nodeId) {
     removeFromDock([nodeId]);
   }
   d.dockMembers = members;            // real content: this node is now docked
-  dock = deriveDockTabs(dock);
-  dock.active = nodeId;
-  dock.minimized = false;
+  state.dock = deriveDockTabs(state.dock);
+  state.dock.active = nodeId;
+  state.dock.minimized = false;
   syncDockPanel();
   recomputeDockMembers();
   dockFitRegion();                   // regions only; an item needs no camera
@@ -3345,8 +3340,8 @@ function dockNode(nodeId) {
   flushViewport();                   // …chrome (active tab) too, immediately: survive an abrupt reload
 }
 function undockNode(fid) {
-  if (!dock) return;
-  fid = fid || dock.active;
+  if (!state.dock) return;
+  fid = fid || state.dock.active;
   const n = getNode(fid);
   const d = n && n.data;
   const region = dockOwnsRegion(fid);
@@ -3374,7 +3369,7 @@ function undockNode(fid) {
     }
   }
   if (d) delete d.dockMembers;        // real content: this node is no longer docked
-  dock = deriveDockTabs(dock);
+  state.dock = deriveDockTabs(state.dock);
   recomputeDockMembers();            // that tab's nodes go back to the canvas
   syncDockPanel();                   // …and the panel closes, if that was the last tab
   // Re-render BEFORE measuring: an item was sized by the panel, so its box is
@@ -3408,7 +3403,7 @@ function undockNode(fid) {
 // box) and `ids` is everything that travels with it.
 function landInView(rect, ids) {
   const r = visibleRect();
-  const v = board.viewport;
+  const v = state.board.viewport;
   // Already sitting fully in view? Leave both the board and the camera be —
   // no sense dirtying content to nudge what the user is looking at.
   const sx = rect.x * v.zoom + v.x, sy = rect.y * v.zoom + v.y;
@@ -3442,8 +3437,8 @@ function landInView(rect, ids) {
 }
 
 function setDockMinimized(min) {
-  if (!dock || dock.minimized === !!min) return;
-  dock.minimized = !!min;
+  if (!state.dock || state.dock.minimized === !!min) return;
+  state.dock.minimized = !!min;
   syncDockPanel();
   if (!min) layoutAttachments();     // trays skipped while it measured 0 — see setActiveDockTab
   scheduleFrameEval();               // embeds pause/resume with visibility
@@ -3453,18 +3448,18 @@ function setDockMinimized(min) {
 
 // ── Panel chrome wiring ──
 dockFitBtn.addEventListener('click', () => dockFitRegion());
-dockLinkBtn.addEventListener('click', (e) => { if (dock) copyNodeLink(dock.active, e.currentTarget); });
+dockLinkBtn.addEventListener('click', (e) => { if (state.dock) copyNodeLink(state.dock.active, e.currentTarget); });
 document.getElementById('dockMinBtn').addEventListener('click', () => setDockMinimized(true));
 document.getElementById('dockUndockBtn').addEventListener('click', () => undockNode());
 // header title: rename inline, right-click = the owner's menu
-dockActiveName.addEventListener('contextmenu', (e) => { if (dock) openDockTabMenu(e, dock.active); });
+dockActiveName.addEventListener('contextmenu', (e) => { if (state.dock) openDockTabMenu(e, state.dock.active); });
 makeRenamable(dockActiveName, {
   viaDblclick: true,               // double-click the pill name to rename too
   // Only a REGION shows this pill (an item tab hides the whole header — its
   // node's own title row is the one row), and a frame always has a title
   // field, so there is no snippet-named owner to write a title onto here.
   onCommit: (text) => {
-    const id = dock && dock.active;
+    const id = state.dock && state.dock.active;
     const n = id && getNode(id);
     if (!n || !dockOwnsRegion(id)) { syncDockPanel(); return; }
     n.data.title = text.trim();
@@ -3475,18 +3470,18 @@ makeRenamable(dockActiveName, {
 });
 // width resizer on the panel's left edge
 dockResizer.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !dock) return;
+  if (e.button !== 0 || !state.dock) return;
   e.preventDefault();
   const pid = e.pointerId;
-  const startX = e.clientX, startW = dock.width;
+  const startX = e.clientX, startW = state.dock.width;
   // Capture, or an embed in interact mode under the pointer swallows the
   // moves and — worse — the release, leaving the width tracking a mouse with
   // no button held. Captured events still bubble to the window listeners.
   try { dockResizer.setPointerCapture(pid); } catch { /* synthetic pointer */ }
   const onMove = (ev) => {
     if (ev.pointerId !== pid) return;
-    dock.width = Math.max(260, Math.min(innerWidth * 0.7, startW + (startX - ev.clientX)));
-    document.documentElement.style.setProperty('--dock-w', dock.width + 'px');
+    state.dock.width = Math.max(260, Math.min(innerWidth * 0.7, startW + (startX - ev.clientX)));
+    document.documentElement.style.setProperty('--dock-w', state.dock.width + 'px');
   };
   const onUp = (ev) => {
     if (ev.pointerId !== pid) return;
@@ -3510,7 +3505,7 @@ dockResizer.addEventListener('pointerdown', (e) => {
 //  buttons, ⌘K). data: { kind:'frame', x, y, w, h, title, moveContents? }.
 // ════════════════════════════════════════════════════════
 function renderFrameNode(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   let el = nodeEls.get(id);
   if (!el) {
     el = document.createElement('div');
@@ -3557,8 +3552,8 @@ function wireFrameNode(id, el) {
     startNodeDrag(id, el, e);
   });
   makeRenamable(nameEl, {
-    onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
-    onCommit: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; renderFrameNode(id); commit(); },
+    onInput: (v) => { if (!state.board.cards[id]) return; state.board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+    onCommit: (v) => { if (!state.board.cards[id]) return; state.board.cards[id].title = v; renderFrameNode(id); commit(); },
   });
   el.querySelector('.copy-link').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3585,7 +3580,7 @@ function makeBoxResizable(id, el, opts) {
       e.stopPropagation();
       selectNode(id);
       const dir = handle.dataset.dir;
-      const data = board.cards[id];
+      const data = state.board.cards[id];
       if (!data) return;
       const start = pointerWorld(e);
       const pid = e.pointerId;
@@ -3669,7 +3664,7 @@ function makeBoxResizable(id, el, opts) {
 
 function createFrameNode(worldX, worldY, opts) {   // opts: see createCard
   const id = newId('c_');
-  board.cards[id] = { kind: 'frame', x: Math.round(worldX), y: Math.round(worldY), w: 640, h: 400, title: 'Frame' };
+  state.board.cards[id] = { kind: 'frame', x: Math.round(worldX), y: Math.round(worldY), w: 640, h: 400, title: 'Frame' };
   if (opts && opts.intoDock) addToDockTab([id]);
   commit();
   const el = renderCard(id);
@@ -3685,7 +3680,7 @@ function createFrameNode(worldX, worldY, opts) {   // opts: see createCard
 // wins if a merge ever leaves two frames flagged, so every device agrees.
 function homeFrameId() {
   let best = null;
-  for (const [id, c] of Object.entries(board.cards)) {
+  for (const [id, c] of Object.entries(state.board.cards)) {
     if (c.kind === 'frame' && c.homeView && (!best || id < best)) best = id;
   }
   return best;
@@ -3762,7 +3757,7 @@ const shapeRatio = (data) =>
 function setImagesShape(ids, key) {
   let changed = false;
   for (const id of ids) {
-    const d = board.cards[id];
+    const d = state.board.cards[id];
     if (!d || d.kind !== 'image' || imageShape(d) === key) continue;
     if (key === 'rect') delete d.shape; else d.shape = key;
     renderImageNode(id);
@@ -3780,7 +3775,7 @@ function imageBox(rec) {
 }
 
 function renderImageNode(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   let el = nodeEls.get(id);
   if (!el) {
     el = document.createElement('div');
@@ -3836,7 +3831,7 @@ function hydrateImageNode(el, data) {
   if (!aid) { el.classList.add('asset-missing'); return; }
   if (img.dataset.assetLoaded === aid) return;
   ASSETS.url(aid).then((u) => {
-    if (!img.isConnected || (board.cards[el.dataset.id] || {}).asset !== aid) return;
+    if (!img.isConnected || (state.board.cards[el.dataset.id] || {}).asset !== aid) return;
     if (u) { img.src = u; img.dataset.assetLoaded = aid; el.classList.remove('asset-missing'); }
     // No bytes on this device: a board synced ahead of its images, or an
     // evicted store. The box is stored, so the placeholder holds the layout —
@@ -3870,12 +3865,12 @@ function wireImageNode(id, el) {
 
   const labelEl = el.querySelector('.image-label');
   makeRenamable(labelEl, {
-    onInput: (v) => { if (!board.cards[id]) return; board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+    onInput: (v) => { if (!state.board.cards[id]) return; state.board.cards[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
     onCommit: (v) => {
-      if (!board.cards[id]) return;
+      if (!state.board.cards[id]) return;
       // Absent, not empty: the label doubles as the image's alt text, and an
       // empty string is the correct alt for a decorative image.
-      if (v) board.cards[id].title = v; else delete board.cards[id].title;
+      if (v) state.board.cards[id].title = v; else delete state.board.cards[id].title;
       renderImageNode(id);
       commit();
     },
@@ -3899,7 +3894,7 @@ function wireImageNode(id, el) {
     // worth remembering (and Ctrl-drag is a right-click on a Mac trackpad).
     lockAspect: (ev, dir, boxAspect) => {
       const mod = ev.shiftKey || ev.ctrlKey || ev.metaKey;
-      if (cropId === id) return mod ? shapeRatio(board.cards[id]) : null;
+      if (cropId === id) return mod ? shapeRatio(state.board.cards[id]) : null;
       return dir.length === 2 && !mod ? boxAspect : null;
     },
     clamp: (...args) => { if (cropId === id) clampCropBox(...args); },
@@ -3958,7 +3953,7 @@ function applyCropStyle(el, data) {
 }
 
 function enterCrop(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data || data.kind !== 'image') return;
   exitCrop();
   const el = nodeEls.get(id);
@@ -3982,7 +3977,7 @@ function exitCrop() {
   // picture instead of cropping it, halfway through.
   if (cropBusy || !cropId) return;
   const el = nodeEls.get(cropId);
-  const data = board.cards[cropId];
+  const data = state.board.cards[cropId];
   cropId = null;
   cropGhost = null;
   if (!el) return;
@@ -3996,7 +3991,7 @@ function exitCrop() {
 // gesture: the layer is positioned relative to a box that is itself moving.
 function layoutCrop(id) {
   const el = nodeEls.get(id);
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!el || !data || !cropGhost) return;
   let layer = el.querySelector('.crop-layer');
   if (!layer) {
@@ -4018,7 +4013,7 @@ function layoutCrop(id) {
 // Box vs. the pinned ghost IS the crop rect, by definition — so a gesture only
 // has to move the box and call this.
 function updateCrop(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data || !cropGhost) return;
   // Through the same reader the render path uses, so pixel rounding can't leave
   // a hair of negative x in a record — one normalizer, not two.
@@ -4109,7 +4104,7 @@ function clampCropBox(data, o, { dir, lock, want, base }) {
 function startCropPan(id, el, e) {
   if (e.button !== 0) return;
   e.preventDefault();
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   const g = cropGhost;
   if (!data || !g) return;
   const start = pointerWorld(e);
@@ -4144,7 +4139,7 @@ function startCropPan(id, el, e) {
 // because the arrow names what you want to SEE more of — press Right and the
 // window looks further right, so the picture under it slides left.
 function nudgeCrop(dx, dy) {
-  const data = board.cards[cropId];
+  const data = state.board.cards[cropId];
   const g = cropGhost;
   if (!data || !g) return;
   g.x = Math.min(data.x, Math.max(data.x + data.w - g.w, g.x - dx));
@@ -4170,7 +4165,7 @@ document.addEventListener('pointerdown', (e) => {
 function createImageNode(worldX, worldY, rec, opts) {   // opts: see createCard
   const id = newId('c_');
   const box = imageBox(rec);
-  board.cards[id] = {
+  state.board.cards[id] = {
     kind: 'image', x: Math.round(worldX), y: Math.round(worldY),
     w: box.w, h: box.h, asset: rec.id,
   };
@@ -4187,13 +4182,12 @@ function createImageNode(worldX, worldY, rec, opts) {   // opts: see createCard
 //  so every canvas gesture calls exitInteract() and the user can never be
 //  trapped with frames eating the mouse.
 // ════════════════════════════════════════════════════════
-let interactiveId = null; // which iframe is in interact mode (runtime only)
 
 function setInteractive(id, on) {
-  if (interactiveId && interactiveId !== id && nodeEls.has(interactiveId)) {
-    nodeEls.get(interactiveId).classList.remove('interactive');
+  if (state.interactiveId && state.interactiveId !== id && nodeEls.has(state.interactiveId)) {
+    nodeEls.get(state.interactiveId).classList.remove('interactive');
   }
-  interactiveId = on ? id : null;
+  state.interactiveId = on ? id : null;
   const el = nodeEls.get(id);
   if (el) el.classList.toggle('interactive', on);
   // leaving interact mode needn't move focus out of the iframe, so no
@@ -4204,11 +4198,11 @@ function setInteractive(id, on) {
 // Drop out of interact mode — called on any canvas gesture (pan, wheel,
 // zoom control) so the user is never trapped with frames swallowing input.
 function exitInteract() {
-  if (interactiveId) setInteractive(interactiveId, false);
+  if (state.interactiveId) setInteractive(state.interactiveId, false);
 }
 
 function renderIframe(id) {
-  const data = board.iframes[id];
+  const data = state.board.iframes[id];
   if (!data) return;
 
   let el = nodeEls.get(id);
@@ -4284,7 +4278,7 @@ function renderIframe(id) {
 // Default iframe titles: "Webpage 1", "Webpage 2", …
 function nextWebpageNumber() {
   let max = 0;
-  for (const f of Object.values(board.iframes)) {
+  for (const f of Object.values(state.board.iframes)) {
     const m = /^Webpage (\d+)$/.exec(f.title || '');
     if (m) max = Math.max(max, +m[1]);
   }
@@ -4294,7 +4288,7 @@ function nextWebpageNumber() {
 // ── Lazy iframe loading ──
 function loadFrame(id) {
   const el = nodeEls.get(id);
-  const data = board.iframes[id];
+  const data = state.board.iframes[id];
   if (!el || !data) return;
   const frame = el.querySelector('.iframe-frame');
   const safeSrc = safeNavUrl(data.src);   // block javascript:/data: from untrusted board content
@@ -4331,12 +4325,12 @@ function markIframeReloading(el) {
 function frameViewState(id, data) {
   // panel contents are a curated work area: everything loads while the
   // panel is open, nothing new starts while it's minimized
-  if (inDock(id)) return dock && !dock.minimized && inActiveDock(id) ? 'visible' : 'far';
-  const z = board.viewport.zoom;
+  if (inDock(id)) return state.dock && !state.dock.minimized && inActiveDock(id) ? 'visible' : 'far';
+  const z = state.board.viewport.zoom;
   const w = data.w * z, h = data.h * z;
   if (w < FRAME_MIN_LOAD_PX) return 'far';          // a dot — even on screen
-  const left = data.x * z + board.viewport.x;
-  const top = data.y * z + board.viewport.y;
+  const left = data.x * z + state.board.viewport.x;
+  const top = data.y * z + state.board.viewport.y;
   if (left < innerWidth && left + w > 0 && top < innerHeight && top + h > 0) return 'visible';
   const mx = innerWidth * FRAME_PREFETCH_MARGIN, my = innerHeight * FRAME_PREFETCH_MARGIN;
   return (left < innerWidth + mx && left + w > -mx &&
@@ -4388,7 +4382,7 @@ function drainIdlePrefetch() {
     while ((id = idleQueue.shift())) {
       const el = nodeEls.get(id);
       if (el && !el.classList.contains('loaded') &&
-          board.iframes[id] && frameViewState(id, board.iframes[id]) !== 'far') break;
+          state.board.iframes[id] && frameViewState(id, state.board.iframes[id]) !== 'far') break;
     }
     if (!id) { idlePrefetching = false; return; }
     const frame = nodeEls.get(id).querySelector('.iframe-frame');
@@ -4409,19 +4403,19 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) drai
 function evaluateFrameLoading() {
   const near = [];
   const cx = innerWidth / 2, cy = innerHeight / 2;
-  const z = board.viewport.zoom;
-  for (const id of Object.keys(board.iframes)) {
+  const z = state.board.viewport.zoom;
+  for (const id of Object.keys(state.board.iframes)) {
     const el = nodeEls.get(id);
     if (!el || el.classList.contains('loaded')) continue;
-    const d = board.iframes[id];
-    const state = frameViewState(id, d);
+    const d = state.board.iframes[id];
+    const viewState = frameViewState(id, d);
     // mid-flight, "visible" may only be transient — a frame the flight is
     // sweeping past, not one the user will actually land on — so treat it
     // like "near" until the camera settles
-    if (state === 'visible' && !flyRAF) loadFrame(id);         // what the user sees loads first
-    else if (state === 'near' || (state === 'visible' && flyRAF)) {
-      const fx = (d.x + d.w / 2) * z + board.viewport.x;
-      const fy = (d.y + d.h / 2) * z + board.viewport.y;
+    if (viewState === 'visible' && !flyRAF) loadFrame(id);         // what the user sees loads first
+    else if (viewState === 'near' || (viewState === 'visible' && flyRAF)) {
+      const fx = (d.x + d.w / 2) * z + state.board.viewport.x;
+      const fy = (d.y + d.h / 2) * z + state.board.viewport.y;
       near.push({ id, dist: Math.hypot(fx - cx, fy - cy) });
     }
   }
@@ -4453,7 +4447,7 @@ function frameZoomPct(data) {
 
 // Size the inner iframe to its logical width and scale it to fit the box.
 function layoutFrame(el) {
-  const data = board.iframes[el.dataset.id];
+  const data = state.board.iframes[el.dataset.id];
   const lw = frameLogicalWidth(data);
   const wrap = el.querySelector('.iframe-wrap');
   const frame = el.querySelector('.iframe-frame');
@@ -4486,7 +4480,7 @@ const frameWrapResize = new ResizeObserver((entries) => {
 });
 
 function setFrameZoom(id, lw) {
-  const data = board.iframes[id];
+  const data = state.board.iframes[id];
   if (!data) return;
   data.logicalWidth = Math.max(FRAME_LW_MIN, Math.min(FRAME_LW_MAX, Math.round(lw)));
   const el = nodeEls.get(id);
@@ -4496,7 +4490,7 @@ function setFrameZoom(id, lw) {
 }
 // dir > 0 zooms the content in (bigger), dir < 0 out; ×1.25 per step.
 const nudgeFrameZoom = (id, dir) =>
-  setFrameZoom(id, frameLogicalWidth(board.iframes[id]) * (dir > 0 ? 1 / 1.25 : 1.25));
+  setFrameZoom(id, frameLogicalWidth(state.board.iframes[id]) * (dir > 0 ? 1 / 1.25 : 1.25));
 // set by target percentage rather than logical width — for the editable field
 const setFrameZoomPct = (id, pct) => setFrameZoom(id, IFRAME_LOGICAL_WIDTH * 100 / Math.max(1, Math.round(pct)));
 
@@ -4531,11 +4525,11 @@ function wireIframe(id, el) {
   // Title: double-click to rename (shared with card titles).
   const labelEl = el.querySelector('.iframe-label');
   makeRenamable(labelEl, {
-    onInput: (v) => { if (!board.iframes[id]) return; board.iframes[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
+    onInput: (v) => { if (!state.board.iframes[id]) return; state.board.iframes[id].title = v; commit({ coalesce: true, affects: { ids: [id], color: false } }); },
     onCommit: (v) => {
-      if (!board.iframes[id]) return;
-      board.iframes[id].title = v;
-      labelEl.textContent = v || labelFor(board.iframes[id].src);
+      if (!state.board.iframes[id]) return;
+      state.board.iframes[id].title = v;
+      labelEl.textContent = v || labelFor(state.board.iframes[id].src);
       commit();
     },
   });
@@ -4552,7 +4546,7 @@ function wireIframe(id, el) {
   editBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   editBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    openFrameModal({ type: 'edit', id, src: board.iframes[id].src });
+    openFrameModal({ type: 'edit', id, src: state.board.iframes[id].src });
   });
 
   const copyBtn = el.querySelector('.copy-link');
@@ -4576,7 +4570,7 @@ function wireIframe(id, el) {
   let czoomClickTimer = null;
   let czoomCancelled = false;
   const beginZoomEdit = () => {
-    czoomInput.value = frameZoomPct(board.iframes[id]) + '%';
+    czoomInput.value = frameZoomPct(state.board.iframes[id]) + '%';
     czoomVal.classList.add('hidden');
     czoomInput.classList.remove('hidden');
     czoomInput.focus();
@@ -4606,8 +4600,8 @@ function wireIframe(id, el) {
     if (!dir) return;
     e.preventDefault(); e.stopPropagation();
     const cur = parseInt(czoomInput.value, 10);
-    setFrameZoomPct(id, (Number.isFinite(cur) ? cur : frameZoomPct(board.iframes[id])) + dir);
-    czoomInput.value = frameZoomPct(board.iframes[id]) + '%';
+    setFrameZoomPct(id, (Number.isFinite(cur) ? cur : frameZoomPct(state.board.iframes[id])) + dir);
+    czoomInput.value = frameZoomPct(state.board.iframes[id]) + '%';
     czoomInput.select();
   });
   czoomInput.addEventListener('blur', () => {
@@ -4639,7 +4633,7 @@ function makeResizable(id, el, handle) {
     e.preventDefault();
     e.stopPropagation();
     selectNode(id);
-    const data = board.iframes[id];
+    const data = state.board.iframes[id];
     const start = pointerWorld(e);
     const pid = e.pointerId;
     const ow = data.w, oh = data.h;
@@ -4691,7 +4685,7 @@ function safeNavUrl(u) {
 
 function createIframe(worldX, worldY, src, opts) {   // opts: see createCard
   const id = newId('f_');
-  board.iframes[id] = {
+  state.board.iframes[id] = {
     x: Math.round(worldX), y: Math.round(worldY),
     w: 480, h: 320, src, logicalWidth: IFRAME_LOGICAL_WIDTH,
     title: 'Webpage ' + nextWebpageNumber()
@@ -4830,11 +4824,11 @@ function removeConnEntry(id) {
 }
 
 function renderConnection(id) {
-  const data = board.connections[id];
+  const data = state.board.connections[id];
   if (!data) return;
   // drop dangling connections whose endpoints no longer exist
   if (!getNode(data.from) || !getNode(data.to)) {
-    delete board.connections[id];
+    delete state.board.connections[id];
     removeConnEntry(id);
     return;
   }
@@ -4891,7 +4885,7 @@ function renderConnection(id) {
     labelEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); selectConn(id); });
     makeRenamable(labelEl, {
       onCommit: (v) => {
-        const c = board.connections[id];
+        const c = state.board.connections[id];
         if (!c) return;
         const prev = c.label || '';
         if (v) c.label = v; else delete c.label;
@@ -4930,7 +4924,7 @@ function beginConnLabelEdit(id) {
 
 function drawConnection(id) {
   const entry = connEls.get(id);
-  const data = board.connections[id];
+  const data = state.board.connections[id];
   if (!entry || !data) return;
   // which window does this arrow live in? Both ends in the docked panel →
   // the panel's SVG; both on the canvas → the main SVG; one on each side →
@@ -4993,19 +4987,19 @@ function redrawConnectionsFor(nodeId) {
 
 function createConnection(from, to) {
   // skip exact duplicates (same direction)
-  for (const c of Object.values(board.connections)) {
+  for (const c of Object.values(state.board.connections)) {
     if (c.from === from && c.to === to) return;
   }
   const id = newId('cn_');
-  board.connections[id] = { from, to };
+  state.board.connections[id] = { from, to };
   renderConnection(id);
   commit();
 }
 
 function deleteConnection(id) {
-  delete board.connections[id];
+  delete state.board.connections[id];
   removeConnEntry(id);
-  if (selectedConn === id) selectedConn = null;
+  if (state.selectedConn === id) state.selectedConn = null;
   commit();
 }
 
@@ -5085,20 +5079,20 @@ function removeNode(id) {
   if (isDockTab(id)) undockNode(id);   // a tab can't outlive its owner
   // deleting a dock orphans its buttons in place (buttons that were ALSO
   // selected get their own removeNode call in the same sweep)
-  for (const c of Object.values(board.cards)) {
+  for (const c of Object.values(state.board.cards)) {
     if (c.kind === 'button' && c.attachedTo === id) {
       delete c.attachedTo;
       delete c.attachOrder;
     }
   }
-  delete board.cards[id];
-  delete board.iframes[id];
+  delete state.board.cards[id];
+  delete state.board.iframes[id];
   const el = nodeEls.get(id);
   if (el) { el.remove(); nodeEls.delete(id); }
-  if (interactiveId === id) interactiveId = null;
-  for (const [cid, c] of Object.entries(board.connections)) {
+  if (state.interactiveId === id) state.interactiveId = null;
+  for (const [cid, c] of Object.entries(state.board.connections)) {
     if (c.from === id || c.to === id) {
-      delete board.connections[cid];
+      delete state.board.connections[cid];
       removeConnEntry(cid);
     }
   }
@@ -5135,7 +5129,7 @@ function deleteNode(id, opts) { deleteNodes([id], opts); }
 function incomingLinks(ids) {
   const set = new Set(ids);
   const refs = [];
-  for (const [cid, c] of Object.entries(board.cards)) {
+  for (const [cid, c] of Object.entries(state.board.cards)) {
     if (set.has(cid)) continue;
     if (c.kind === 'button') {
       const a = c.action;
@@ -5162,7 +5156,7 @@ function unlinkInto(ids) {
   const set = new Set(ids);
   let pinned = false;
   for (const r of incomingLinks(ids)) {
-    const c = board.cards[r.id];
+    const c = state.board.cards[r.id];
     if (r.kind === 'button') {
       delete c.action;
       if (isPinned(r.id)) pinned = true;
@@ -5193,12 +5187,12 @@ function addNodeFromData(type, data, id) {
   delete data.dockMembers;
   if (type === 'card') {
     const nid = id || newId('c_');
-    board.cards[nid] = data;
+    state.board.cards[nid] = data;
     // a copy of a pinned button is born pinned: dock chip, not canvas node
     if (isPinned(nid)) renderPinDock(); else renderCard(nid);
     return nid;
   }
-  const nid = id || newId('f_'); board.iframes[nid] = data; renderIframe(nid); return nid;
+  const nid = id || newId('f_'); state.board.iframes[nid] = data; renderIframe(nid); return nid;
 }
 // Re-create connections from {from,to} pairs, remapping endpoints through
 // idMap; only pairs whose BOTH endpoints were cloned carry over.
@@ -5206,8 +5200,8 @@ function remapConnections(pairs, idMap) {
   for (const c of pairs) {
     if (idMap[c.from] && idMap[c.to]) {
       const cid = newId('cn_');
-      board.connections[cid] = { from: idMap[c.from], to: idMap[c.to] };
-      if (c.label) board.connections[cid].label = c.label;
+      state.board.connections[cid] = { from: idMap[c.from], to: idMap[c.to] };
+      if (c.label) state.board.connections[cid].label = c.label;
       renderConnection(cid);
     }
   }
@@ -5227,10 +5221,10 @@ function duplicateNodes(ids) {
     if (data.pinned) data.pinned = Date.now();   // the copy pins after its source
     idMap[oldId] = addNodeFromData(n.type, data);
   }
-  remapConnections(Object.values(board.connections), idMap);
+  remapConnections(Object.values(state.board.connections), idMap);
   remapAttachments(idMap);
   // copies of dock members belong to the same tab as their source
-  if (dock) {
+  if (state.dock) {
     for (const [oldId, nid] of Object.entries(idMap)) {
       if (dockMembers.has(oldId)) addToDockTab([nid], dockMembers.get(oldId));
     }
@@ -5247,8 +5241,8 @@ function selectAllNodes() { hydrateAll(); setSelection([...nodeEls.keys()]); }
 // preserving the selection's own relative stacking. One undo step.
 function maxNodeZ() {
   let max = 0;
-  for (const n of Object.values(board.cards)) if (n.kind !== 'frame' && n.z > max) max = n.z;
-  for (const n of Object.values(board.iframes)) if (n.z > max) max = n.z;
+  for (const n of Object.values(state.board.cards)) if (n.kind !== 'frame' && n.z > max) max = n.z;
+  for (const n of Object.values(state.board.iframes)) if (n.z > max) max = n.z;
   return max;
 }
 function bringToFront(ids) {
@@ -5316,7 +5310,7 @@ function copyNodes(ids) {
     if (n) nodes.push({ oldId: id, type: n.type, data: JSON.parse(JSON.stringify(n.data)) });
   }
   const idset = new Set(ids);
-  const conns = Object.values(board.connections)
+  const conns = Object.values(state.board.connections)
     .filter((c) => idset.has(c.from) && idset.has(c.to))
     .map((c) => ({ from: c.from, to: c.to }));
   clipboard = { nodes, conns };
@@ -5364,7 +5358,7 @@ function pasteClipboard(anchor, opts) {
   // moved and copied halves. Another board takes them too — links inside
   // the moved group then survive the move.
   const keepIds = clipboardIsCut && clipboard.nodes.every((it) =>
-    !Object.hasOwn(board.cards, it.oldId) && !Object.hasOwn(board.iframes, it.oldId));
+    !Object.hasOwn(state.board.cards, it.oldId) && !Object.hasOwn(state.board.iframes, it.oldId));
   clipboardIsCut = false;
   const idMap = {};
   for (const item of clipboard.nodes) {
@@ -5461,7 +5455,7 @@ document.addEventListener('paste', (e) => {
   imageFileToAsset(file).then((rec) => {
     if (inCardBody) {
       const cardId = ae.closest('.node').dataset.id;
-      if (!board.cards[cardId]) return;
+      if (!state.board.cards[cardId]) return;
       const imgEl = assetImgEl(rec);
       if (range) {
         range.deleteContents();
@@ -5545,9 +5539,9 @@ const HYDRATE_CHUNK = 24;         // nodes per idle slice
 function estGeom(d) { return { x: d.x, y: d.y, w: d.w || 360, h: d.h || 640 }; }
 
 function nodeNearView(d, marginFrac) {
-  const z = board.viewport.zoom;
+  const z = state.board.viewport.zoom;
   const g = estGeom(d);
-  const left = g.x * z + board.viewport.x, top = g.y * z + board.viewport.y;
+  const left = g.x * z + state.board.viewport.x, top = g.y * z + state.board.viewport.y;
   const mx = innerWidth * marginFrac, my = innerHeight * marginFrac;
   return left < innerWidth + mx && left + g.w * z > -mx &&
          top < innerHeight + my && top + g.h * z > -my;
@@ -5556,8 +5550,8 @@ function nodeNearView(d, marginFrac) {
 function renderNodeNow(id) {
   pendingNodes.delete(id);
   if (isPinned(id)) return;         // dock chrome — never materializes on canvas
-  if (board.cards[id]) { if (!drawNodeSafely(renderCard, id)) return; }
-  else if (board.iframes[id]) { if (!drawNodeSafely(renderIframe, id)) return; }
+  if (state.board.cards[id]) { if (!drawNodeSafely(renderCard, id)) return; }
+  else if (state.board.iframes[id]) { if (!drawNodeSafely(renderIframe, id)) return; }
   redrawConnectionsFor(id);       // arrows waiting on this endpoint draw now
 }
 
@@ -5583,10 +5577,10 @@ function drawNodeSafely(render, id) {
 // A docked group lays out as one unit — hydrating a chip without its card
 // (or vice versa) would flash it undocked at its stored position.
 function dockCohort(id) {
-  const c = board.cards[id];
+  const c = state.board.cards[id];
   const root = (c && c.kind === 'button' && c.attachedTo && dockRoot(id)) || id;
   const ids = [id, root];
-  for (const [bid, b] of Object.entries(board.cards)) {
+  for (const [bid, b] of Object.entries(state.board.cards)) {
     if (b.kind === 'button' && b.attachedTo && dockRoot(bid) === root) ids.push(bid);
   }
   return ids;
@@ -5631,12 +5625,12 @@ function drainHydration() {
 
 function queueHydration() {
   const cx = innerWidth / 2, cy = innerHeight / 2;
-  const z = board.viewport.zoom;
+  const z = state.board.viewport.zoom;
   for (const id of [...pendingNodes]) if (!getNode(id)) pendingNodes.delete(id);
   hydrateOrder = [...pendingNodes].map((id) => {
     const g = estGeom(getNode(id).data);
-    const fx = (g.x + g.w / 2) * z + board.viewport.x;
-    const fy = (g.y + g.h / 2) * z + board.viewport.y;
+    const fx = (g.x + g.w / 2) * z + state.board.viewport.x;
+    const fy = (g.y + g.h / 2) * z + state.board.viewport.y;
     return { id, dist: Math.hypot(fx - cx, fy - cy) };
   }).sort((a, b) => a.dist - b.dist).map((o) => o.id);
   drainHydration();
@@ -5661,18 +5655,18 @@ function renderAll() {
   healPins();                                  // stale pins from a shrunk allowlist
   pendingNodes.clear();
   recomputeDockMembers();                      // sticky sets → parents, pre-render
-  for (const id of Object.keys(board.cards)) {
+  for (const id of Object.keys(state.board.cards)) {
     if (isPinned(id)) continue;                // lives in the pin dock, not the canvas
-    if (inDock(id) || nodeNearView(board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
+    if (inDock(id) || nodeNearView(state.board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
     else pendingNodes.add(id);
   }
-  for (const id of Object.keys(board.iframes)) {
-    if (inDock(id) || nodeNearView(board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
+  for (const id of Object.keys(state.board.iframes)) {
+    if (inDock(id) || nodeNearView(state.board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
     else pendingNodes.add(id);
   }
   // connections after nodes exist so geometry is available; entries are
   // cheap and pathBetween skips pending endpoints until they hydrate
-  for (const id of Object.keys(board.connections)) renderConnection(id);
+  for (const id of Object.keys(state.board.connections)) renderConnection(id);
   // transform FIRST: layoutAttachments positions frame-docked buttons from
   // the tab's client rect via toWorld (model viewport) — measuring under a
   // stale DOM transform writes them to garbage coordinates until the next
@@ -5699,37 +5693,37 @@ function reconcileToBoard() {
   for (const id of [...nodeEls.keys()]) {
     // gone from the data, or pinned (undo/remote can flip the flag): either
     // way the node no longer belongs on the canvas
-    if ((!board.cards[id] && !board.iframes[id]) || isPinned(id)) {
+    if ((!state.board.cards[id] && !state.board.iframes[id]) || isPinned(id)) {
       nodeEls.get(id).remove(); nodeEls.delete(id);
-      if (interactiveId === id) interactiveId = null;
+      if (state.interactiveId === id) state.interactiveId = null;
     }
   }
   for (const id of [...connEls.keys()]) {
-    if (!board.connections[id]) removeConnEntry(id);
+    if (!state.board.connections[id]) removeConnEntry(id);
   }
   // Ids still waiting to draw from the OLD content (a board switch mid-
   // hydration, a merge deleting an undrawn node) have no record any more;
   // queueHydration below would read them and throw, aborting the caller.
   for (const id of [...pendingNodes]) {
-    if ((!board.cards[id] && !board.iframes[id]) || isPinned(id)) pendingNodes.delete(id);
+    if ((!state.board.cards[id] && !state.board.iframes[id]) || isPinned(id)) pendingNodes.delete(id);
   }
   // existing nodes update in place (undo/redo touches few); only NEW
   // off-screen nodes defer — e.g. switching to a big board hydrates lazily
   // docked frames are real content now (dockMembers) — re-derive tabs from
   // whatever the cards say, so undo/redo/remote merge can add or drop a
   // dock exactly like any other content change
-  dock = deriveDockTabs(dock);
+  state.dock = deriveDockTabs(state.dock);
   recomputeDockMembers();          // sets first (parents drive rendering)…
-  for (const id of Object.keys(board.cards)) {
+  for (const id of Object.keys(state.board.cards)) {
     if (isPinned(id)) continue;
-    if (inDock(id) || nodeEls.has(id) || nodeNearView(board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
+    if (inDock(id) || nodeEls.has(id) || nodeNearView(state.board.cards[id], 0.5)) drawNodeSafely(renderCard, id);
     else pendingNodes.add(id);
   }
-  for (const id of Object.keys(board.iframes)) {
-    if (inDock(id) || nodeEls.has(id) || nodeNearView(board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
+  for (const id of Object.keys(state.board.iframes)) {
+    if (inDock(id) || nodeEls.has(id) || nodeNearView(state.board.iframes[id], 0.5)) drawNodeSafely(renderIframe, id);
     else pendingNodes.add(id);
   }
-  for (const id of Object.keys(board.connections)) renderConnection(id);
+  for (const id of Object.keys(state.board.connections)) renderConnection(id);
   applyViewport();                 // before layoutAttachments — see renderAll
   // …and the PANEL's transform too, for the same reason renderAll applies
   // both: a reconcile can bring a dock into existence (a pull delivering the
@@ -5743,12 +5737,12 @@ function reconcileToBoard() {
   layoutAttachments();
   refreshBrokenLinks();            // an undo/merge can delete or restore a link's target
   for (const id of [...selectedNodes]) if (!nodeEls.has(id)) selectedNodes.delete(id);
-  if (selectedConn && !connEls.has(selectedConn)) selectedConn = null;
+  if (state.selectedConn && !connEls.has(state.selectedConn)) state.selectedConn = null;
   // Re-stamp what survived: a wholesale replacement can destroy and recreate an
   // element, and the new one comes back without the class even though its id
   // never left the selection.
   for (const id of selectedNodes) markNode(id, true);
-  if (selectedConn) markConn(selectedConn, true);
+  if (state.selectedConn) markConn(state.selectedConn, true);
   updateEmptyState();
   refreshColorFilter();
   renderPinDock();
@@ -5764,7 +5758,6 @@ function reconcileToBoard() {
 // ════════════════════════════════════════════════════════
 // Pan: hold Space + drag (anywhere), middle-mouse drag, or scroll/two-finger.
 // Box-select: left-drag on empty canvas.
-let spaceHeld = false;
 const selectionBox = document.createElement('div');
 selectionBox.id = 'selection-box';
 selectionBox.className = 'hidden';
@@ -5874,7 +5867,7 @@ function startBoxSelect(e, opts = {}) {
 
 // Space-drag pans anywhere — capture phase so it beats node drag/select.
 viewport.addEventListener('pointerdown', (e) => {
-  if (spaceHeld && e.button === 0) { e.preventDefault(); e.stopPropagation(); startPan(e); }
+  if (state.spaceHeld && e.button === 0) { e.preventDefault(); e.stopPropagation(); startPan(e); }
 }, true);
 
 // Empty-canvas gestures: middle-drag pans, left-drag box-selects.
@@ -5883,7 +5876,7 @@ viewport.addEventListener('pointerdown', (e) => {
   if (e.target !== viewport && e.target !== world && e.target !== svg) return;
   if (e.button === 1) { e.preventDefault(); startPan(e); return; }
   if (e.pointerType === 'touch') { startPan(e, { clearOnTap: true }); return; }
-  if (e.button !== 0 || spaceHeld) return;
+  if (e.button !== 0 || state.spaceHeld) return;
   startBoxSelect(e);
 });
 
@@ -5892,18 +5885,18 @@ viewport.addEventListener('pointerdown', (e) => {
 const dockEmpty = (t) => t === dockViewport || t === dockWorld || t === dockSvg;
 dockViewport.addEventListener('pointerdown', (e) => {
   if (dockItemShowing()) return;     // an item tab has no camera to move
-  if (spaceHeld && e.button === 0) { e.preventDefault(); e.stopPropagation(); startPan(e, { ctx: 'dock' }); }
+  if (state.spaceHeld && e.button === 0) { e.preventDefault(); e.stopPropagation(); startPan(e, { ctx: 'dock' }); }
 }, true);
 dockViewport.addEventListener('pointerdown', (e) => {
   if (!dockEmpty(e.target)) return;
   if (e.button === 1) { e.preventDefault(); startPan(e, { ctx: 'dock' }); return; }
   if (e.pointerType === 'touch') { startPan(e, { ctx: 'dock', clearOnTap: true }); return; }
-  if (e.button !== 0 || spaceHeld) return;
+  if (e.button !== 0 || state.spaceHeld) return;
   startBoxSelect(e, { ctx: 'dock' });
 });
 let dockWheelRAF = 0;
 dockViewport.addEventListener('wheel', (e) => {
-  if (!dock || dockItemShowing()) return;   // no camera; let the item scroll itself
+  if (!state.dock || dockItemShowing()) return;   // no camera; let the item scroll itself
   e.preventDefault();
   exitInteract();
   const v = activeDockTab().viewport;
@@ -5940,7 +5933,6 @@ const touchPts = new Map();       // pointerId → live {x, y} of each finger on
 const claimedTouches = new Set(); // fingers whose lift must NOT click (pinch members, fired long-presses)
 let pinch = null;                 // { a, b, d0, z0, w0 } while two fingers own the view
 let abortingTouch = 0;            // synthetic pointercancel below must not untrack fingers
-let squelchClickUntil = 0;
 let longPress = null;             // { id, x, y, target, onCanvas, timer }
 const LONG_PRESS_MS = 500, LONG_PRESS_SLOP = 8;
 
@@ -6059,13 +6051,13 @@ const onTouchEnd = (e) => {
   if (longPress && e.pointerId === longPress.id) cancelLongPress();
   if (pinch && (e.pointerId === pinch.a || e.pointerId === pinch.b)) endPinch(e.pointerId);
   // the click that follows this lift belongs to the gesture, not to a node
-  if (claimedTouches.delete(e.pointerId)) squelchClickUntil = performance.now() + 400;
+  if (claimedTouches.delete(e.pointerId)) state.squelchClickUntil = performance.now() + 400;
 };
 window.addEventListener('pointerup', onTouchEnd, true);
 window.addEventListener('pointercancel', onTouchEnd, true);
 
 window.addEventListener('click', (e) => {
-  if (performance.now() < squelchClickUntil) { e.stopPropagation(); e.preventDefault(); }
+  if (performance.now() < state.squelchClickUntil) { e.stopPropagation(); e.preventDefault(); }
 }, true);
 
 // ════════════════════════════════════════════════════════
@@ -6249,7 +6241,7 @@ const onCanvasContextMenu = (e, menuOpts) => {
         label: (isHome ? '✓ ' : '') + 'Use as default view',
         action: () => {
           // at most one home frame: clear the flag everywhere before setting
-          for (const c of Object.values(board.cards)) if (c.kind === 'frame') delete c.homeView;
+          for (const c of Object.values(state.board.cards)) if (c.kind === 'frame') delete c.homeView;
           if (!isHome) gn0.data.homeView = true;
           commit();
         },
@@ -6307,7 +6299,7 @@ const onCanvasContextMenu = (e, menuOpts) => {
   } else if (connG) {
     const id = connG.dataset.id;
     selectConn(id);
-    const hasLabel = !!(board.connections[id] && board.connections[id].label);
+    const hasLabel = !!(state.board.connections[id] && state.board.connections[id].label);
     items.push({ label: hasLabel ? 'Edit label' : 'Add label', hint: '2×click', action: () => beginConnLabelEdit(id) });
     items.push('sep');
     items.push({ label: 'Delete connection', hint: 'Del', danger: true, action: () => deleteConnection(id) });
@@ -6332,9 +6324,9 @@ dockPanel.addEventListener('contextmenu', onCanvasContextMenu);
 // pointed at the selected node (or connection) and its on-screen anchor.
 function openMenuForSelection() {
   let target, cx, cy;
-  if (selectedConn) {
-    if (!connVisible(selectedConn)) return;
-    const entry = connEls.get(selectedConn);
+  if (state.selectedConn) {
+    if (!connVisible(state.selectedConn)) return;
+    const entry = connEls.get(state.selectedConn);
     const r = entry.g.getBoundingClientRect();
     target = entry.g; cx = r.left + r.width / 2; cy = r.top + r.height / 2;
   } else if (selectedNodes.size === 1) {
@@ -6371,12 +6363,12 @@ window.addEventListener('keydown', (e) => {
   if (document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (ae && ae !== document.body && !pointerFocused.has(ae)) return;
   e.preventDefault();                  // don't scroll / click a mouse-focused button
-  if (!spaceHeld) { spaceHeld = true; document.body.classList.add('space-pan'); }
+  if (!state.spaceHeld) { state.spaceHeld = true; document.body.classList.add('space-pan'); }
 });
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') { spaceHeld = false; document.body.classList.remove('space-pan'); }
+  if (e.code === 'Space') { state.spaceHeld = false; document.body.classList.remove('space-pan'); }
 });
-window.addEventListener('blur', () => { spaceHeld = false; document.body.classList.remove('space-pan'); });
+window.addEventListener('blur', () => { state.spaceHeld = false; document.body.classList.remove('space-pan'); });
 
 // Insurance against focus-scroll: if anything ever manages to scroll the
 // container (e.g. a loading iframe grabbing focus), snap it back — we drive
@@ -6394,14 +6386,14 @@ viewport.addEventListener('wheel', (e) => {
   // wheel event with ctrlKey set), zoom about the cursor. Plain
   // scroll / two-finger swipe pans.
   if (e.ctrlKey) {
-    zoomAround(board.viewport.zoom * Math.exp(-e.deltaY * ZOOM_SPEED), e.clientX, e.clientY);
+    zoomAround(state.board.viewport.zoom * Math.exp(-e.deltaY * ZOOM_SPEED), e.clientX, e.clientY);
     return;
   }
   // Pan: accumulate deltas now, apply once per animation frame. Wheel events
   // can arrive several per frame; coalescing avoids redundant transform/grid
   // repaints and keeps the motion locked to the paint cycle.
-  board.viewport.x -= e.deltaX;
-  board.viewport.y -= e.deltaY;
+  state.board.viewport.x -= e.deltaX;
+  state.board.viewport.y -= e.deltaY;
   markPanActive();
   if (!wheelRAF) {
     wheelRAF = requestAnimationFrame(() => {
@@ -6427,7 +6419,7 @@ function visibleRect() {
   const top = tb.bottom + 12;
   const bottomChrome = 52;          // status strip / zoom widget
   // the docked panel covers the right side — frame within what's left
-  const dockW = dock && !dock.minimized ? dockPanel.getBoundingClientRect().width : 0;
+  const dockW = state.dock && !state.dock.minimized ? dockPanel.getBoundingClientRect().width : 0;
   return { x: 0, y: top, w: Math.max(200, innerWidth - dockW), h: Math.max(50, innerHeight - top - bottomChrome) };
 }
 
@@ -6475,7 +6467,7 @@ window.addEventListener('wheel', cancelFly, { capture: true, passive: true });
 window.addEventListener('pointerdown', cancelFly, { capture: true });
 function setMainViewport(x, y, zoom) {
   cancelFly();
-  const v = board.viewport;
+  const v = state.board.viewport;
   const land = () => { v.x = x; v.y = y; v.zoom = zoom; applyViewport(); commit({ viewportOnly: true }); };
   if (!settings.flyTo || document.hidden ||
       (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { land(); return; }
@@ -6614,7 +6606,7 @@ function focusFromHash() {
 function zoomStep(dir) {
   exitInteract();
   const r = visibleRect();
-  zoomAround(board.viewport.zoom * (dir > 0 ? 1.25 : 1 / 1.25), r.x + r.w / 2, r.y + r.h / 2);
+  zoomAround(state.board.viewport.zoom * (dir > 0 ? 1.25 : 1 / 1.25), r.x + r.w / 2, r.y + r.h / 2);
 }
 function zoomTo100() {
   exitInteract();
@@ -6785,7 +6777,7 @@ function openButtonLinkModal(id) {
   blButtonId = id;
   rememberModalFocus();
   blModal.classList.remove('hidden');
-  const a = board.cards[id] && board.cards[id].action;
+  const a = state.board.cards[id] && state.board.cards[id].action;
   blInput.value = a && a.type === 'url' ? a.target : '';
   renderBlList(blInput.value);
   blInput.focus();
@@ -6891,7 +6883,7 @@ function submitFrameModal() {
   const mode = frameModalMode;
   closeFrameModal();
   if (mode.type === 'edit') {
-    const data = board.iframes[mode.id];
+    const data = state.board.iframes[mode.id];
     if (data) {
       data.src = src;
       const el = nodeEls.get(mode.id);
@@ -6937,7 +6929,7 @@ const clearInput = document.getElementById('clear-confirm');
 const clearConfirmBtn = document.getElementById('clear-confirm-btn');
 
 function doClearBoard() {
-  board.cards = {}; board.iframes = {}; board.connections = {};
+  state.board.cards = {}; state.board.iframes = {}; state.board.connections = {};
   // The same teardown undo and merges use, not a hand-rolled subset: it also
   // closes the dock, drops pinned chips, exits crop and prunes pendingNodes.
   clearSelection();
@@ -7051,9 +7043,9 @@ wireModal(deleteBoardModal, closeDeleteBoardModal);
 
 // ── JSON export / import — a portable backup, same shape as the cloud doc ──
 function boardIsEmpty() {
-  return !Object.keys(board.cards).length &&
-         !Object.keys(board.iframes).length &&
-         !Object.keys(board.connections).length;
+  return !Object.keys(state.board.cards).length &&
+         !Object.keys(state.board.iframes).length &&
+         !Object.keys(state.board.connections).length;
 }
 
 const blobToDataUri = (blob) => new Promise((res, rej) => {
@@ -7103,7 +7095,7 @@ async function inlineAssetsForExport(content) {
 }
 
 async function exportBoard() {
-  const content = await inlineAssetsForExport(JSON.parse(JSON.stringify(board)));
+  const content = await inlineAssetsForExport(JSON.parse(JSON.stringify(state.board)));
   const blob = new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -7118,7 +7110,7 @@ async function exportBoard() {
 // Replace the whole board (matches the 90% milestone: import restores
 // every node, connection, and the viewport exactly as saved).
 function replaceBoard(data) {
-  board = normalizeBoard(data);
+  state.board = normalizeBoard(data);
   reconcileToBoard();
   commit();   // recorded as one undo step, so an import can be undone
 }
@@ -7172,7 +7164,7 @@ function ensureNodeVisible(id, opts = {}) {
   const g = nodeGeom(id);
   if (!g) return;
   const ctx = inDock(id) ? 'dock' : 'main';
-  if (ctx === 'dock' && (!dock || dock.minimized || !inActiveDock(id))) return;
+  if (ctx === 'dock' && (!state.dock || state.dock.minimized || !inActiveDock(id))) return;
   const vp = ctxViewport(ctx);
   const z = vp.zoom;
   let r;
@@ -7418,9 +7410,9 @@ document.addEventListener('keydown', (e) => {
   }
   // Enter on a keyboard-selected connection edits its label (the pointer
   // path is a double-click on the line)
-  if (e.key === 'Enter' && onCanvas && selectedConn) {
+  if (e.key === 'Enter' && onCanvas && state.selectedConn) {
     e.preventDefault();
-    beginConnLabelEdit(selectedConn);
+    beginConnLabelEdit(state.selectedConn);
     return;
   }
   // C starts a keyboard connection from the selected node (ports are drag-only)
@@ -7434,33 +7426,33 @@ document.addEventListener('keydown', (e) => {
   // connection is already highlighted); Shift+E steps backward — the keyboard
   // path to selecting an arrow
   if (e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey &&
-      onCanvas && (selectedConn || selectedNodes.size === 1)) {
+      onCanvas && (state.selectedConn || selectedNodes.size === 1)) {
     e.preventDefault();
     cycleNodeConnections(e.shiftKey ? -1 : 1);
     return;
   }
   // Shift+F10 / the Menu key / bare M open the context menu for the current
   // selection, anchored on it — the keyboard equivalent of a right-click
-  if (onCanvas && (selectedNodes.size === 1 || selectedConn) &&
+  if (onCanvas && (selectedNodes.size === 1 || state.selectedConn) &&
       ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu' ||
        (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey))) {
     e.preventDefault();
     openMenuForSelection();
     return;
   }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && boardKeys && (selectedNodes.size || selectedConn)) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && boardKeys && (selectedNodes.size || state.selectedConn)) {
     e.preventDefault();
-    if (selectedConn) deleteConnection(selectedConn);
+    if (state.selectedConn) deleteConnection(state.selectedConn);
     if (selectedNodes.size) deleteNodes([...selectedNodes]);
   }
   if (e.key === 'Escape') {
     if (editing) ae.blur();
     else if (!onCanvas && ae.blur) ae.blur();   // step out of the chrome, back to the canvas
     else if (cropId) exitCrop();
-    else if (interactiveId) setInteractive(interactiveId, false);
+    else if (state.interactiveId) setInteractive(state.interactiveId, false);
     // stepping out of a connection cycle lands back on the node it began
     // from, not all the way to an empty selection
-    else if (selectedConn && connCycleFrom && getNode(connCycleFrom)) selectNode(connCycleFrom);
+    else if (state.selectedConn && connCycleFrom && getNode(connCycleFrom)) selectNode(connCycleFrom);
     else clearSelection();
   }
 });
@@ -7468,7 +7460,7 @@ document.addEventListener('keydown', (e) => {
 // Immovable while docked (shared by drag and nudge): a docked REGION's rect
 // anchors its tab's contents, and an ITEM has no world coordinates at all.
 function excludeImmovable(ids) {
-  if (dock) for (const t of dock.tabs) ids.delete(t.nodeId);
+  if (state.dock) for (const t of state.dock.tabs) ids.delete(t.nodeId);
   for (const nid of [...ids]) if (isDockItem(nid)) ids.delete(nid);
 }
 const ARROW_DELTA = {
@@ -7517,7 +7509,7 @@ function nudgeSelection(dx, dy) {
 }
 
 function openSelectedNode(id) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (data && data.kind === 'button') { runButtonAction(id); return; }
   if (data && data.kind === 'frame') { frameNode(id); return; }
   if (data && data.kind === 'image') { enterCrop(id); return; }
@@ -7531,7 +7523,7 @@ function openSelectedNode(id) {
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
     return;
   }
-  if (board.iframes[id]) setInteractive(id, true);   // embed → interact mode
+  if (state.board.iframes[id]) setInteractive(id, true);   // embed → interact mode
 }
 
 // F6 pane cycling: canvas → toolbar → palette → zoom bar → settings → help → canvas.
@@ -7747,7 +7739,7 @@ window.addEventListener('pointermove', syncLinkMod, { passive: true });
 window.addEventListener('blur', () => document.body.classList.remove('link-mod'));
 
 function saveCardBody(id, bodyEl) {
-  const data = board.cards[id];
+  const data = state.board.cards[id];
   if (!data) return;
   data.body = sanitizeHtml(bodyEl.innerHTML);
   redrawConnectionsFor(id);   // body height may have changed
@@ -7789,7 +7781,6 @@ function nodeKind(id) {
 }
 
 // ── floating toolbar ──
-let activeBody = null;        // { id, el } of the card body being edited
 let savedRange = null;        // selection captured when opening the picker
 let editingLink = null;       // an existing link (node chip or web link) the picker will re-target
 
@@ -7900,7 +7891,7 @@ let toolbarReleased = false;
 // wildly out of proportion with the text being edited.
 function editUiScale(cardEl) {
   const id = cardEl && cardEl.dataset && cardEl.dataset.id;
-  const z = id && inDock(id) && dock ? ctxViewport('dock').zoom : board.viewport.zoom;
+  const z = id && inDock(id) && state.dock ? ctxViewport('dock').zoom : state.board.viewport.zoom;
   return Math.max(0.7, Math.min(1.6, z));
 }
 function positionTextToolbar(cardEl) {
@@ -7961,7 +7952,7 @@ function hideTextToolbar() {
   textToolbar.classList.add('hidden');
   textToolbarEl = null;
   closeNodePicker();
-  activeBody = null;
+  state.activeBody = null;
 }
 function hideTextToolbarIfIdle() {
   const ae = document.activeElement;
@@ -7975,7 +7966,7 @@ textToolbar.querySelectorAll('[data-cmd]').forEach((btn) => {
   btn.addEventListener('mousedown', (e) => e.preventDefault());  // keep the selection
   btn.addEventListener('click', () => {
     document.execCommand(btn.dataset.cmd, false);
-    if (activeBody) saveCardBody(activeBody.id, activeBody.el);
+    if (state.activeBody) saveCardBody(state.activeBody.id, state.activeBody.el);
     refreshTextToolbarState();     // the command just changed what it reports
   });
 });
@@ -7985,7 +7976,7 @@ textToolbar.querySelectorAll('[data-cmd]').forEach((btn) => {
 // to tell whether the next character comes out bold — and no way to see that
 // a click turned bold OFF rather than on.
 function refreshTextToolbarState() {
-  if (!activeBody || textToolbar.classList.contains('hidden')) return;
+  if (!state.activeBody || textToolbar.classList.contains('hidden')) return;
   for (const btn of textToolbar.querySelectorAll('[data-cmd]')) {
     // queryCommandState throws on some commands in some engines, and reports
     // against the document selection — which is still inside the body here,
@@ -8010,9 +8001,9 @@ let linkCaptured = false;
 function captureLinkTarget() {
   const sel = window.getSelection();
   const r = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
-  savedRange = r && activeBody && activeBody.el.contains(r.startContainer) ? r.cloneRange() : null;
+  savedRange = r && state.activeBody && state.activeBody.el.contains(r.startContainer) ? r.cloneRange() : null;
   // if the caret/selection is on an existing link, the picker re-targets it
-  editingLink = activeBody ? linkAtSelection(activeBody.el) : null;
+  editingLink = state.activeBody ? linkAtSelection(state.activeBody.el) : null;
 }
 ttLink.addEventListener('mousedown', (e) => {
   e.preventDefault();
@@ -8066,8 +8057,8 @@ function positionNodePicker() {
 function isWebLink(a) { return !!a && !a.classList.contains('node-link'); }
 let pickerFor = null;          // id of the card the open picker belongs to
 function openNodePicker() {
-  if (!activeBody) return;
-  pickerFor = activeBody.id;
+  if (!state.activeBody) return;
+  pickerFor = state.activeBody.id;
   // editing a web link: start from its current URL so a typo fix is one
   // keystroke away (it's selected, so typing a search replaces it)
   const prefill = isWebLink(editingLink) ? (editingLink.getAttribute('href') || '') : '';
@@ -8114,7 +8105,7 @@ function renderPickerList(filter) {
     rm.addEventListener('click', removeEditingLink);
     npList.appendChild(rm);
   }
-  const ids = [...nodeEls.keys()].filter((id) => !activeBody || id !== activeBody.id);
+  const ids = [...nodeEls.keys()].filter((id) => !state.activeBody || id !== state.activeBody.id);
   let any = false;
   for (const id of ids) {
     const kind = nodeKind(id);
@@ -8173,7 +8164,7 @@ function renderPickerList(filter) {
 npFilter.addEventListener('blur', () => { setTimeout(hideTextToolbarIfIdle, 150); });
 npFilter.addEventListener('input', () => renderPickerList(npFilter.value));
 npFilter.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); closeNodePicker(); if (activeBody) activeBody.el.focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeNodePicker(); if (state.activeBody) state.activeBody.el.focus(); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); npNav.move(1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); npNav.move(-1); }
   else if (e.key === 'Enter') {
@@ -8188,12 +8179,12 @@ npFilter.addEventListener('keydown', (e) => {
 // Unwrap the link being edited, keeping its contents (a web link's text is
 // ordinary editable text and may carry formatting; a chip's is plain).
 function removeEditingLink() {
-  if (activeBody && editingLink && activeBody.el.contains(editingLink)) {
+  if (state.activeBody && editingLink && state.activeBody.el.contains(editingLink)) {
     editingLink.replaceWith(...editingLink.childNodes);
-    saveCardBody(activeBody.id, activeBody.el);
+    saveCardBody(state.activeBody.id, state.activeBody.el);
   }
   closeNodePicker();
-  if (activeBody) activeBody.el.focus();
+  if (state.activeBody) state.activeBody.el.focus();
 }
 
 function makeNodeLink(targetId, text) {
@@ -8228,7 +8219,7 @@ function hasAutoLabel(a) {
 function insertLinkAtSelection(build) {
   // Pin the card NOW: restoring a range can move focus, and the focus
   // handler would repoint activeBody — saving one card's DOM into another's record.
-  const { id, el: bodyEl } = activeBody;
+  const { id, el: bodyEl } = state.activeBody;
   bodyEl.focus();
   const sel = window.getSelection();
   sel.removeAllRanges();
@@ -8260,8 +8251,8 @@ function insertLinkAtSelection(build) {
 }
 
 function insertNodeLink(targetId) {
-  if (!activeBody) return;
-  const bodyEl = activeBody.el;
+  if (!state.activeBody) return;
+  const bodyEl = state.activeBody.el;
 
   // Editing an existing link: re-target it (and refresh an auto label).
   if (editingLink && bodyEl.contains(editingLink)) {
@@ -8280,15 +8271,15 @@ function insertNodeLink(targetId) {
     }
     closeNodePicker();
     refreshBrokenLinks(bodyEl);   // a re-targeted broken link is whole again
-    saveCardBody(activeBody.id, bodyEl);
+    saveCardBody(state.activeBody.id, bodyEl);
     return;
   }
   insertLinkAtSelection((text) => makeNodeLink(targetId, text || nodeTitle(targetId)));
 }
 
 function insertUrlLink(url) {
-  if (!activeBody) return;
-  const bodyEl = activeBody.el;
+  if (!state.activeBody) return;
+  const bodyEl = state.activeBody.el;
 
   if (editingLink && bodyEl.contains(editingLink)) {
     const auto = hasAutoLabel(editingLink);
@@ -8300,7 +8291,7 @@ function insertUrlLink(url) {
     }
     closeNodePicker();
     refreshBrokenLinks(bodyEl);
-    saveCardBody(activeBody.id, bodyEl);
+    saveCardBody(state.activeBody.id, bodyEl);
     return;
   }
   insertLinkAtSelection((text) => makeWebLink(url, text || url));
@@ -8344,7 +8335,7 @@ function flashNode(id) {
   // the node plus its docked-button row flash as one assembly — landing on
   // a card whose buttons stay dark reads like the buttons aren't part of it
   const els = [nodeEls.get(id)].filter(Boolean);
-  for (const [bid, c] of Object.entries(board.cards)) {
+  for (const [bid, c] of Object.entries(state.board.cards)) {
     if (c.kind === 'button' && c.attachedTo && dockRoot(bid) === id) {
       const bel = nodeEls.get(bid);
       if (bel) els.push(bel);
@@ -8508,15 +8499,15 @@ async function refreshStorageMeter() {
 // actually moved and when the advice is most useful. At most ONE warning per
 // session: the latch is set when something is said, not when the check runs,
 // so a boot that found nothing wrong doesn't silence a later paste.
-let storageWarned = false;
+// (held in state.storageWarned — see src/state.js)
 async function checkStoragePressure() {
-  if (storageWarned) return;
+  if (state.storageWarned) return;
   const r = await storageReport().catch(() => null);
   if (!r) return;
-  const entry = libraryEntry(currentBoardId);
+  const entry = libraryEntry(state.currentBoardId);
   const onDrive = entry && entry.mode === 'drive';
   const toDrive = { label: 'Show Drive', run: () => { if (boardMenuBtn) boardMenuBtn.click(); } };
-  const warn = (text, action) => { storageWarned = true; showStorageNotice(text, action); };
+  const warn = (text, action) => { state.storageWarned = true; showStorageNotice(text, action); };
 
   // Most severe first: the whole origin is nearly full, so the next write of
   // anything can fail outright.
@@ -8539,7 +8530,7 @@ async function checkStoragePressure() {
   }
 }
 // Test seam: re-arm the once-per-session latch and check again.
-window.__wb_checkStoragePressure = () => { storageWarned = false; return checkStoragePressure(); };
+window.__wb_checkStoragePressure = () => { state.storageWarned = false; return checkStoragePressure(); };
 
 // ════════════════════════════════════════════════════════
 //  HELP — the ? button (top right) and its shortcuts panel.
@@ -8598,8 +8589,8 @@ function setDriveState(cls, text) {
 // no-ops when unchanged); skipped mid-reconcile so it doesn't stomp the
 // transient 'syncing…/merging…' messages.
 function refreshDriveStatus() {
-  if (!DRIVE.isConnected() || reconciling.has(currentBoardId)) return;
-  const entry = libraryEntry(currentBoardId);
+  if (!DRIVE.isConnected() || reconciling.has(state.currentBoardId)) return;
+  const entry = libraryEntry(state.currentBoardId);
   if (!entry || entry.mode !== 'drive' || !entry.driveFileId) return;   // non-Drive board: leave as-is
   // This runs on every commit, so without it the next keystroke would replace
   // the "app out of date" message with a cheerful "changes pending…" — which
@@ -8612,7 +8603,7 @@ function updateDriveUI() {
   if (!driveStateEl) return;
   const ok = DRIVE.configured();
   const connected = DRIVE.isConnected();
-  const entry = libraryEntry(currentBoardId);
+  const entry = libraryEntry(state.currentBoardId);
   const onDrive = entry && entry.mode === 'drive';
 
   if (!ok) {
@@ -8666,13 +8657,13 @@ async function linkCurrentBoardToDrive() {
   // the user can switch boards meanwhile; re-reading currentBoardId after
   // them linked the board they switched TO to this board's file (with this
   // board's content as its merge base), so the next sync wrote it over ours.
-  const id = currentBoardId;
+  const id = state.currentBoardId;
   const entry = libraryEntry(id);
   if (!entry) return;
   saveCurrent();                       // flush any pending local edits first
   setDriveState('syncing', 'Drive: saving…');
   try {
-    const snapshot = JSON.parse(JSON.stringify(board));
+    const snapshot = JSON.parse(JSON.stringify(state.board));
     const body = contentForStore(snapshot);   // viewport is local-only, never written to Drive
     // A Drive board is a folder: the JSON at its top level, image bytes in an
     // `assets` subfolder. Build the folder and upload the bytes BEFORE the
@@ -8749,7 +8740,7 @@ async function openFromDrive() {
       // the stale view back under "in sync" watermarks, so the next tick
       // pushed it over Drive. The normal reconcile already picks pull, push
       // or merge correctly, so just go there and let it run.
-      if (id === currentBoardId) reconcileDriveBoard(id);
+      if (id === state.currentBoardId) reconcileDriveBoard(id);
       else if (leaveCurrentBoard()) loadAndShow(id);   // loadAndShow reconciles
       updateDriveUI();
       return;
@@ -8782,7 +8773,7 @@ async function openFromDrive() {
 // Covers both collections: an embed can own a tab, so its record carries
 // `dockMembers` too, and a fingerprint blind to it reports "nothing changed"
 // for a reconcile that did change content (see applyPulledBoard).
-const dockListsSig = () => JSON.stringify([...Object.keys(board.cards), ...Object.keys(board.iframes)]
+const dockListsSig = () => JSON.stringify([...Object.keys(state.board.cards), ...Object.keys(state.board.iframes)]
   .filter((k) => Array.isArray(getNode(k).data.dockMembers))
   .map((k) => [k, getNode(k).data.dockMembers]));
 // Replace a board's content in place (cache + live view + history baseline).
@@ -8792,7 +8783,7 @@ const dockListsSig = () => JSON.stringify([...Object.keys(board.cards), ...Objec
 // stay open while you look at the nodes) vanished on the next click.
 let remoteReplacements = 0;
 function applyPulledBoard(id, content, driveVersion) {
-  if (id === currentBoardId) remoteReplacements++;
+  if (id === state.currentBoardId) remoteReplacements++;
   saveBoardContent(id, content);
   // The base and the watermark record WHAT DRIVE ACTUALLY HOLDS, so they are
   // filed here — before the swap below hands `content` to reconcileToBoard,
@@ -8804,17 +8795,17 @@ function applyPulledBoard(id, content, driveVersion) {
     saveBase(id, content);
     setDriveSyncMeta(id, content.version, driveVersion);
   }
-  if (id === currentBoardId) {
-    content.viewport = board.viewport;   // viewport is local-only: don't let a pull move the view
-    board = content;
-    undoStack.length = 0; redoStack.length = 0; coalesceBase = null;
-    if (coalesceTimer) { clearTimeout(coalesceTimer); coalesceTimer = null; }
+  if (id === state.currentBoardId) {
+    content.viewport = state.board.viewport;   // viewport is local-only: don't let a pull move the view
+    state.board = content;
+    undoStack.length = 0; redoStack.length = 0; state.coalesceBase = null;
+    if (state.coalesceTimer) { clearTimeout(state.coalesceTimer); state.coalesceTimer = null; }
     // The selection deliberately survives. A background pull/merge arrives on
     // the sync tick with no warning, and dropping the selection then made the
     // highlight vanish out from under someone in the middle of typing —
     // reconcileToBoard drops only whatever genuinely went away, which is the
     // only part a remote change can actually invalidate.
-    interactiveId = null;
+    state.interactiveId = null;
     const dockListsBefore = dockListsSig();
     reconcileToBoard();       // derives dock from the pulled cards' dockMembers
     // Reconcile may have dropped ids that stopped being members at all — the
@@ -8824,8 +8815,8 @@ function applyPulledBoard(id, content, driveVersion) {
     // contradicting the base filed above, and the next merge read it as the
     // OTHER device re-adding the member: back it came, only to be dropped
     // again, once per sync forever.
-    if (dockListsSig() !== dockListsBefore) { board.version++; scheduleSave(); }
-    lastContent = contentSnapshot();
+    if (dockListsSig() !== dockListsBefore) { state.board.version++; scheduleSave(); }
+    state.lastContent = contentSnapshot();
     updateHistoryButtons();
   }
 }
@@ -8923,10 +8914,10 @@ document.body.appendChild(tabNotice);
 tabNotice.querySelector('.notice-dismiss').addEventListener('click', () => tabNotice.classList.add('hidden'));
 let tabWarned = false;
 function blockStaleSchemaTab() {
-  staleSchemaBoard = currentBoardId;
-  clearTimeout(saveTimer); saveTimer = null;
+  state.staleSchemaBoard = state.currentBoardId;
+  clearTimeout(state.saveTimer); state.saveTimer = null;
   setSaveState('error');
-  if (libraryEntry(currentBoardId)?.mode === 'drive') setDriveState('error', SCHEMA_BLOCK_TEXT);
+  if (libraryEntry(state.currentBoardId)?.mode === 'drive') setDriveState('error', SCHEMA_BLOCK_TEXT);
   tabWarned = true;                       // this outranks the generic two-tabs notice
   tabNotice.querySelector('.notice-text').textContent =
     'This board was saved by a newer version of the app in another tab. ' +
@@ -8947,40 +8938,40 @@ function warnSecondTab() {
 // base and no watermark to file, and the write has to be immediate (below).
 function applyTabMerge(content, remoteRaw) {
   remoteReplacements++;
-  content.viewport = board.viewport;      // per-device; never travels between tabs
-  board = content;
+  content.viewport = state.board.viewport;      // per-device; never travels between tabs
+  state.board = content;
   // Same bargain a Drive pull makes, for the same reason: undo snapshots
   // can't be rebased across a merge, and an undo holding a PRE-merge snapshot
   // would write the other tab's work straight back out. Selection and caret
   // survive — this lands while someone is mid-sentence, and `renderCard`
   // refuses to overwrite a focused field.
-  undoStack.length = 0; redoStack.length = 0; coalesceBase = null;
-  if (coalesceTimer) { clearTimeout(coalesceTimer); coalesceTimer = null; }
-  interactiveId = null;
+  undoStack.length = 0; redoStack.length = 0; state.coalesceBase = null;
+  if (state.coalesceTimer) { clearTimeout(state.coalesceTimer); state.coalesceTimer = null; }
+  state.interactiveId = null;
   const sigBefore = dockListsSig();
   reconcileToBoard();
   // Reconcile can drop dock members that stopped being members at all, which
   // is an edit to real content — so it has to be owned, exactly as the pull
   // path owns it, and it means our copy no longer matches what's on disk.
   const repaired = dockListsSig() !== sigBefore;
-  if (repaired) board.version++;
+  if (repaired) state.board.version++;
   // Anything this tab had pending is superseded — the merge folded those very
   // edits in. Leaving the timer armed fires a redundant write, which wakes the
   // other tab for another round of exactly nothing.
-  clearTimeout(saveTimer); saveTimer = null;
+  clearTimeout(state.saveTimer); state.saveTimer = null;
   if (remoteRaw != null && !repaired) {
-    diskState = remoteRaw;                // disk already holds this; nothing to write
+    state.diskState = remoteRaw;                // disk already holds this; nothing to write
     setSaveState('saved');
-  } else if (saveBoardContent(currentBoardId, board)) {
+  } else if (saveBoardContent(state.currentBoardId, state.board)) {
     // Written NOW rather than through the 400ms debounce: `diskState` has to
     // describe what is actually on disk, and any window where it doesn't is a
     // window in which the next storage event merges against the wrong base.
     // (saveBoardContent updates diskState itself; writeKey reports a failure,
     // so don't claim "saved" over it.)
-    touchLibrary(currentBoardId);
+    touchLibrary(state.currentBoardId);
     setSaveState('saved');
   }
-  lastContent = contentSnapshot();
+  state.lastContent = contentSnapshot();
   updateHistoryButtons();
 }
 
@@ -8988,12 +8979,12 @@ function mergeFromOtherTab(raw) {
   let remote, base;
   try {
     remote = normalizeBoard(JSON.parse(raw));
-    base = normalizeBoard(JSON.parse(diskState));
+    base = normalizeBoard(JSON.parse(state.diskState));
   } catch (e) { warnSecondTab(); return; }
   // Same gate the Drive paths apply before merging: a newer build wrote this,
   // and merging would fold our misreading of it back in under our schema.
   if (schemaTooNew(remote)) { blockStaleSchemaTab(); return; }
-  const { merged, conflicts, conflictItems } = mergeBoards(base, board, remote);
+  const { merged, conflicts, conflictItems } = mergeBoards(base, state.board, remote);
   // Version is decided here rather than taken from mergeBoards' max+1. When
   // the merge only catches us up to what the other tab already wrote, nothing
   // new exists — and `version` is the Drive sync watermark, so bumping it
@@ -9002,7 +8993,7 @@ function mergeFromOtherTab(raw) {
   // write wakes A. Recognising "caught up" is what makes the second tab stop
   // instead of writing back a version-bumped copy of what it just received.
   const caughtUp = BOARD_COLLECTIONS.every((c) => valueEqual(merged[c], remote[c]));
-  merged.version = caughtUp ? remote.version : Math.max(board.version, remote.version) + 1;
+  merged.version = caughtUp ? remote.version : Math.max(state.board.version, remote.version) + 1;
   applyTabMerge(merged, caughtUp ? raw : null);
   // True conflicts get the same notice and the same reversible review panel a
   // Drive merge gets — there is nothing tab-specific about "you both edited
@@ -9015,11 +9006,11 @@ function mergeFromOtherTab(raw) {
 window.addEventListener('storage', (e) => {
   if (!e.key) return;                     // a whole-store clear; nothing to target
   if (e.key === LIB_KEY) { renderBoardMenu(); updateBoardMenuLabel(); updateDriveUI(); return; }
-  if (!currentBoardId || e.key !== boardKey(currentBoardId)) return;
+  if (!state.currentBoardId || e.key !== boardKey(state.currentBoardId)) return;
   if (e.newValue == null) return;          // the board was deleted elsewhere, not edited
   // No base means this tab never established what the disk held, so there is
   // nothing to diff against and a guessed base would invent a merge.
-  if (!diskState) { warnSecondTab(); return; }
+  if (!state.diskState) { warnSecondTab(); return; }
   mergeFromOtherTab(e.newValue);
 });
 
@@ -9051,14 +9042,14 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 function openMergeReview(items) {
-  mergeReviewBoard = currentBoardId;
+  mergeReviewBoard = state.currentBoardId;
   mergeReviewVersion = remoteReplacements;
   mergeReviewItems = items.map((it) => ({
     ...it,
     // snapshot what the merge kept NOW (the live record), so a flip to the
     // other side can be flipped back
-    kept: board[it.coll][it.id] !== undefined
-      ? JSON.parse(JSON.stringify(board[it.coll][it.id])) : undefined,
+    kept: state.board[it.coll][it.id] !== undefined
+      ? JSON.parse(JSON.stringify(state.board[it.coll][it.id])) : undefined,
     alt: it.alt !== undefined ? JSON.parse(JSON.stringify(it.alt)) : undefined,
     choice: 'kept',
   }));
@@ -9072,14 +9063,14 @@ window.__wb_openMergeReview = openMergeReview;
 function setMergeChoice(item, choice) {
   item.choice = choice;
   const v = choice === 'other' ? item.alt : item.kept;
-  if (v === undefined) delete board[item.coll][item.id];
-  else board[item.coll][item.id] = JSON.parse(JSON.stringify(v));
+  if (v === undefined) delete state.board[item.coll][item.id];
+  else state.board[item.coll][item.id] = JSON.parse(JSON.stringify(v));
 }
 function applyMergeChoices(changes) {   // [{item, choice}] → one undo step
   // board switched, OR a pull/merge landed since the panel opened (or since
   // our last flip) — kept/alt are stale, applying them would clobber
   // whatever arrived meanwhile, so bail instead of trusting them
-  if (mergeReviewBoard !== currentBoardId || remoteReplacements !== mergeReviewVersion) {
+  if (mergeReviewBoard !== state.currentBoardId || remoteReplacements !== mergeReviewVersion) {
     closeMergeReview();
     return;
   }
@@ -9335,7 +9326,7 @@ async function pullDriveAssets(layout, content) {
   if (got) {
     for (const el of document.querySelectorAll('.card-body')) hydrateAssets(el);
     for (const el of document.querySelectorAll('.image-node')) {
-      const d = board.cards[el.dataset.id];
+      const d = state.board.cards[el.dataset.id];
       if (d) hydrateImageNode(el, d);
     }
   }
@@ -9358,8 +9349,8 @@ async function reconcileAttempt(id) {
   // safe: a push overwrites it with our misreading, a pull adopts fields we'd
   // then re-serialize wrongly. Stand down until the app itself is updated.
   if (schemaBlocked(entry)) { setDriveState('error', SCHEMA_BLOCK_TEXT); return 'done'; }
-  const isCurrent = id === currentBoardId;
-  const localBoard = isCurrent ? board : loadBoardContent(id);
+  const isCurrent = id === state.currentBoardId;
+  const localBoard = isCurrent ? state.board : loadBoardContent(id);
   const localVersion = localBoard.version;
   // Folder layout BEFORE the version read: migrating a legacy flat board moves
   // its file, and the move bumps the file's Drive version. Reading meta first
@@ -9383,7 +9374,7 @@ async function reconcileAttempt(id) {
   // that REPLACES the live board must re-check for that before applying, or
   // those mid-flight edits are silently thrown away. 'retry' re-reconciles,
   // now seeing them as local changes to merge.
-  const editedMeanwhile = () => isCurrent && board.version !== localVersion;
+  const editedMeanwhile = () => isCurrent && state.board.version !== localVersion;
 
   if (remoteChanged && !localChanged) {            // Drive is newer → pull
     setDriveState('syncing', 'Drive: updating…');
@@ -9427,14 +9418,14 @@ async function reconcileAttempt(id) {
     await pushDriveAssets(layout, merged).catch(assetSyncFailed);
     const g = await guardedUpdate(entry, merged, meta.version);
     if (g.stale) return 'retry';                   // don't apply locally either — retry re-merges
-    if (isCurrent && board.version !== localSnap.version) {
+    if (isCurrent && state.board.version !== localSnap.version) {
       // Typed during the write. Drive now holds `merged`, so that is the base
       // and the watermark from here — and the new keystrokes are replayed onto
       // it as edits relative to the snapshot. Retrying instead merged against
       // the OLD base, where Drive's copy (holding the user's earlier value of
       // the very field they're typing in) read as a rival edit: a "conflict"
       // with themselves.
-      const replay = mergeBoards(localSnap, contentForStore(board), merged).merged;
+      const replay = mergeBoards(localSnap, contentForStore(state.board), merged).merged;
       applyPulledBoard(id, replay, null);          // live board + cache, no base/watermark
       saveBase(id, merged);
       setDriveSyncMeta(id, merged.version, g.res.version);   // replay.version differs → next tick pushes it
@@ -9445,7 +9436,7 @@ async function reconcileAttempt(id) {
     setDriveState('connected', conflicts
       ? 'Drive: merged (' + conflicts + ' kept this device)'
       : 'Drive: merged');
-    if (conflicts && id === currentBoardId) showConflictNotice(conflictItems);
+    if (conflicts && id === state.currentBoardId) showConflictNotice(conflictItems);
     // the merge can adopt cards from the remote side, whose images are still
     // only on the other device
     await pullDriveAssets(layout, merged).catch(assetSyncFailed);
@@ -9460,7 +9451,7 @@ async function reconcileAttempt(id) {
     // The prompt can sit open for minutes. Push a snapshot taken NOW, through
     // the version check every other write uses: a plain update here erased
     // whatever another device pushed meanwhile.
-    const live = isCurrent ? board : loadBoardContent(id);
+    const live = isCurrent ? state.board : loadBoardContent(id);
     const snap = JSON.parse(JSON.stringify(contentForStore(live)));
     await pushDriveAssets(layout, snap).catch(assetSyncFailed);
     const g = await guardedUpdate(entry, snap, meta.version);
@@ -9502,7 +9493,7 @@ function withBoardLock(id, run) {
 async function reconcileDriveBoard(id) {
   const entry = libraryEntry(id);
   if (!entry || entry.mode !== 'drive' || !entry.driveFileId) return;
-  if (id === staleSchemaBoard) { setDriveState('error', SCHEMA_BLOCK_TEXT); return; }
+  if (id === state.staleSchemaBoard) { setDriveState('error', SCHEMA_BLOCK_TEXT); return; }
   if (!DRIVE.isConnected() || reconciling.has(id)) return;
   reconciling.add(id);
   try {
@@ -9521,7 +9512,7 @@ async function reconcileDriveBoard(id) {
     reconciling.delete(id);
   }
 }
-function maybeReconcileCurrent() { reconcileDriveBoard(currentBoardId); }
+function maybeReconcileCurrent() { reconcileDriveBoard(state.currentBoardId); }
 
 // ── Background sync (batched, laggy by design) ─────────────────────────
 // Local saves are immediate (localStorage). Drive I/O is BATCHED onto this
@@ -9533,12 +9524,12 @@ function maybeReconcileCurrent() { reconcileDriveBoard(currentBoardId); }
 const SYNC_POLL_MS = 10000;
 let syncPollTimer = null;
 function currentBoardFullySynced() {
-  const e = libraryEntry(currentBoardId);
-  return !!e && e.mode === 'drive' && e.syncedLocalVersion != null && board.version === e.syncedLocalVersion;
+  const e = libraryEntry(state.currentBoardId);
+  return !!e && e.mode === 'drive' && e.syncedLocalVersion != null && state.board.version === e.syncedLocalVersion;
 }
 function syncTick() {
   if (document.hidden || !DRIVE.isConnected()) return;
-  reconcileDriveBoard(currentBoardId);   // push pending local edits and/or pull remote
+  reconcileDriveBoard(state.currentBoardId);   // push pending local edits and/or pull remote
 }
 // Flush immediately on tab hide/close so edits from the current sync window
 // aren't stranded. The local save is synchronous (always lands); the Drive
@@ -9546,14 +9537,14 @@ function syncTick() {
 // may be cut off), but the next boot reconcile pushes anything missed.
 function flushPendingSync() {
   flushViewport();                    // persist pan/zoom before leaving (local-only)
-  if (saveTimer) {
-    clearTimeout(saveTimer); saveTimer = null;
+  if (state.saveTimer) {
+    clearTimeout(state.saveTimer); state.saveTimer = null;
     try {
-      if (saveBoardContent(currentBoardId, board)) { touchLibrary(currentBoardId); setSaveState('saved'); }
+      if (saveBoardContent(state.currentBoardId, state.board)) { touchLibrary(state.currentBoardId); setSaveState('saved'); }
       else setSaveState('error');   // the tab may be closing, but a switch-back must not read "saved"
     } catch (e) { console.error('Save failed', e); setSaveState('error'); }
   }
-  if (DRIVE.isConnected()) reconcileDriveBoard(currentBoardId);   // push this window's edits now
+  if (DRIVE.isConnected()) reconcileDriveBoard(state.currentBoardId);   // push this window's edits now
 }
 
 function startSyncPolling() {
@@ -9715,7 +9706,7 @@ if (driveReconnectBtn) {
 //  dropdown.
 // ════════════════════════════════════════════════════════
 function updateBoardMenuLabel() {
-  const e = libraryEntry(currentBoardId);
+  const e = libraryEntry(state.currentBoardId);
   if (boardNameLabel) boardNameLabel.textContent = e ? e.name : 'Board';
 }
 function setHashBoard(id) {
@@ -9725,42 +9716,42 @@ function setHashBoard(id) {
 
 // Load a board's content into view (no save of the previous board).
 function loadAndShow(id) {
-  currentBoardId = id;
+  state.currentBoardId = id;
   writeKey(CURRENT_KEY, id);
-  board = loadBoardContent(id);
+  state.board = loadBoardContent(id);
   // What we just read IS what the disk holds — the base another tab's write
   // will be merged against. Set before any migration below, which saves and
   // moves it on.
-  diskState = JSON.stringify(contentForStore(board));
-  if (migrateLegacyDockMembers(id)) { board.version++; saveBoardContent(id, board); }
+  state.diskState = JSON.stringify(contentForStore(state.board));
+  if (migrateLegacyDockMembers(id)) { state.board.version++; saveBoardContent(id, state.board); }
   // this device's docked-frame CHROME (view preference, like the viewport)
   // BEFORE rendering, so members render straight into the panel; which
   // frames are docked comes from the content just loaded above
-  dock = deriveDockTabs(loadDockChrome(id));
-  undoStack.length = 0; redoStack.length = 0; coalesceBase = null;
-  if (coalesceTimer) { clearTimeout(coalesceTimer); coalesceTimer = null; }
-  clearSelection(); interactiveId = null;
+  state.dock = deriveDockTabs(loadDockChrome(id));
+  undoStack.length = 0; redoStack.length = 0; state.coalesceBase = null;
+  if (state.coalesceTimer) { clearTimeout(state.coalesceTimer); state.coalesceTimer = null; }
+  clearSelection(); state.interactiveId = null;
   reconcileToBoard();
   applyDockViewport();
-  lastContent = contentSnapshot();
+  state.lastContent = contentSnapshot();
   updateHistoryButtons();
   setHashBoard(id);
   setSaveState('saved');
   updateBoardMenuLabel();
   renderBoardMenu();
   closeBoardMenu();
-  migrateInlineImages(id, board);   // legacy inline images → asset store (async, post-paint)
+  migrateInlineImages(id, state.board);   // legacy inline images → asset store (async, post-paint)
   reconcileDriveBoard(id);    // if it's a Drive board, pull/push/resolve against Drive
 }
 function saveCurrent() {
-  if (!currentBoardId) return;
+  if (!state.currentBoardId) return;
   flushCoalesce();
   flushViewport();                    // persist this device's pan/zoom (local-only)
   // an unreadable or newer-schema board refuses writes ON PURPOSE (to keep
   // its bytes); that's not a failure, and leaving it must stay possible
-  const ok = saveBoardContent(currentBoardId, board)
-    || currentBoardId === staleSchemaBoard || unreadableBoards.has(currentBoardId);
-  touchLibrary(currentBoardId);
+  const ok = saveBoardContent(state.currentBoardId, state.board)
+    || state.currentBoardId === state.staleSchemaBoard || unreadableBoards.has(state.currentBoardId);
+  touchLibrary(state.currentBoardId);
   return ok;
 }
 // Every switch away from the open board goes through here. A failed save
@@ -9777,7 +9768,7 @@ function leaveCurrentBoard() {
   return false;
 }
 function openBoard(id) {
-  if (id === currentBoardId) { closeBoardMenu(); return; }
+  if (id === state.currentBoardId) { closeBoardMenu(); return; }
   // a row can outlive its board while a rebuild is deferred (renderBoardMenu)
   if (!loadLibrary().some((b) => b.id === id)) { renderBoardMenu(); return; }
   if (!leaveCurrentBoard()) return;
@@ -9825,8 +9816,8 @@ function removeBoard(id) {
   localStorage.removeItem(corruptKey(id)); // a deliberate delete drops its recovery copy too
   clearBase(id);                           // drop any merge base too
   clearViewport(id);                       // …and this device's view/dock arrangement
-  if (id !== currentBoardId) { renderBoardMenu(); return; }
-  currentBoardId = null;                    // so we don't re-save the removed board
+  if (id !== state.currentBoardId) { renderBoardMenu(); return; }
+  state.currentBoardId = null;                    // so we don't re-save the removed board
   if (!lib.length) {
     const nid = newBoardId();
     saveBoardContent(nid, blankBoard());
@@ -9858,7 +9849,7 @@ function renderBoardMenu() {
   boardList.innerHTML = '';
   for (const entry of loadLibrary()) {
     const row = document.createElement('div');
-    row.className = 'board-row' + (entry.id === currentBoardId ? ' current' : '');
+    row.className = 'board-row' + (entry.id === state.currentBoardId ? ' current' : '');
     row.dataset.id = entry.id;
     row.innerHTML =
       '<span class="board-row-name" spellcheck="false"></span>' +
@@ -9930,7 +9921,7 @@ if (boardMenuBtn) {
 function onBoardHashChange() {
   const m = location.hash.match(/[#&]board=([^&]+)/);
   const id = m ? safeDecode(m[1]) : null;
-  if (id && id !== currentBoardId && loadLibrary().some((b) => b.id === id)) openBoard(id);
+  if (id && id !== state.currentBoardId && loadLibrary().some((b) => b.id === id)) openBoard(id);
 }
 
 // ════════════════════════════════════════════════════════
@@ -9945,10 +9936,10 @@ function onBoardHashChange() {
 // defines things, so importing this module never touches storage itself.
 export function boot() {
   const library = ensureLibrary();
-  currentBoardId = pickInitialBoardId(library);
-  writeKey(CURRENT_KEY, currentBoardId);
-  board = loadBoardContent(currentBoardId);
-  if (migrateLegacyDockMembers(currentBoardId)) { board.version++; saveBoardContent(currentBoardId, board); }
+  state.currentBoardId = pickInitialBoardId(library);
+  writeKey(CURRENT_KEY, state.currentBoardId);
+  state.board = loadBoardContent(state.currentBoardId);
+  if (migrateLegacyDockMembers(state.currentBoardId)) { state.board.version++; saveBoardContent(state.currentBoardId, state.board); }
   // docked-frame window CHROME: restore before first render (see loadAndShow)
   // From here on every step runs even if an earlier one threw. A record nobody
   // foresaw used to stop boot partway — no undo baseline, no hash links, and no
@@ -9958,10 +9949,10 @@ export function boot() {
   const bootStep = (fn) => {
     try { fn(); } catch (err) { bootFailed = true; console.error('Startup step failed', err); }
   };
-  bootStep(() => { dock = deriveDockTabs(loadDockChrome(currentBoardId)); });
+  bootStep(() => { state.dock = deriveDockTabs(loadDockChrome(state.currentBoardId)); });
   bootStep(renderAll);
   bootStep(updateEmptyState);
-  bootStep(() => { lastContent = contentSnapshot(); });   // baseline for undo history
+  bootStep(() => { state.lastContent = contentSnapshot(); });   // baseline for undo history
   bootStep(() => setSaveState('saved'));
   bootStep(updateBoardMenuLabel);
   bootStep(renderBoardMenu);
@@ -9971,7 +9962,7 @@ export function boot() {
   bootStep(maybeReconcileCurrent);   // if connected (cached token) and the open board is Drive-backed, sync it
   bootStep(startSyncPolling);        // keep the open Drive board fresh in the background
   bootStep(updateDriveChip);
-  bootStep(() => migrateInlineImages(currentBoardId, board));   // legacy inline images → asset store
+  bootStep(() => migrateInlineImages(state.currentBoardId, state.board));   // legacy inline images → asset store
   bootStep(() => ASSETS.persist());  // ask not to be evicted; a request, never a guarantee
   // Reap orphaned image bytes once, off the boot path. Boot is the only safe
   // moment (see collectUnusedAssets), and it's never urgent.
